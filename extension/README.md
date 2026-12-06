@@ -30,6 +30,16 @@ Persetujuan berasal dari server (`consent.version` di catalog, `POST /api/skills
 
 Hak akses dicek oleh API Santriverse, bukan oleh extension: setiap request `/api/skills/*` membaca ulang status premium member (`SkillsAuthMiddleware`). Sebelum memasang, panel memanggil `GET /api/skills/session` (`verifyPremium()`). Jawaban `403 premium_required` (membership berakhir, atau akun belum Premium saat login) menghapus sesi dan menampilkan halaman **Khusus Premium** dengan tombol upgrade ke `https://santriverse.my.id/checkout`.
 
+## Alur bangun aplikasi (scene)
+
+Setelah login Premium dan persetujuan, panel membuka alur bangun aplikasi: satu animasi dan satu tugas di tengah layar, tanpa stepper. Scene pertama selalu memasang skill PRD (ARCHON).
+
+- Saat tugas selesai (skill terpasang, prompt terkirim, file lengkap), centang muncul lalu scene bergeser sendiri. Tombol **Kembali** dan **Lanjut** selalu ada di bawah.
+- **Lanjut** hanya menahan bila hasil yang dipakai scene lain belum ada: ide, PRD, `DESIGN.md`, dua file kode, dan URL `/exec` (`sceneNeed()`).
+- Urutan dan teks ada di `BASIC_SCENES` (`basic-wizard.js`), gambarnya di `scene-art.js`, gerakannya di `sidepanel.css`. Menambah scene cukup menambah satu baris di `BASIC_SCENES` dan isinya di `sceneBody()` (`sidepanel.js`).
+- Progres tersimpan di `chrome.storage.local`; progres versi bernomor (0–8) dilanjutkan di scene yang setara.
+- `prefers-reduced-motion` mematikan semua gerakan.
+
 ## Tab platform (Gemini · ChatGPT · Claude)
 
 Katalog dibagi tiga tab. Admin memilih platform tiap paket di `santriverse.my.id/admin/skills` (kolom `platforms` dari `/api/skills/catalog`); paket hanya muncul di tab yang dicentang. Server lama tanpa `platforms` → skill tampil di Gemini + ChatGPT, Gem hanya di Gemini (`platformsOf()` di `catalog.js`).
@@ -87,7 +97,7 @@ Fallback manual: **Download ZIP ChatGPT** → chatgpt.com/plugins → Add → Up
 Dari root repository:
 
 ```bash
-node --test test/extension.test.js test/extension-security.test.js test/extension-member-flow.test.js test/extension-layout.test.js test/extension-gemini-install.test.js test/extension-chatgpt-install.test.js test/extension-platforms.test.js test/extension-claude-install.test.js test/extension-store-package.test.js
+node --test test/extension.test.js test/extension-security.test.js test/extension-member-flow.test.js test/extension-layout.test.js test/extension-gemini-install.test.js test/extension-chatgpt-install.test.js test/extension-platforms.test.js test/extension-claude-install.test.js test/extension-store-package.test.js test/extension-workflows.test.js
 ```
 
 Tidak ada runtime package tambahan, secret, atau konfigurasi repository. Load unpacked tidak butuh build step.

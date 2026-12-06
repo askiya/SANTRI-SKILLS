@@ -192,7 +192,51 @@ async function cgptAssistUpload({ fileName, data }) {
   return { ok: true, stage: 'imported', ...cgptPluginState() };
 }
 
+async function cgptFillPrompt(text) {
+  const isVis = (el) => Boolean(el && (el.offsetParent || el.getBoundingClientRect?.().width > 0));
+  const selectors = [
+    '#prompt-textarea',
+    'div[contenteditable="true"][id*="prompt"]',
+    'div[role="textbox"][contenteditable="true"]',
+    'textarea',
+  ];
+  const findBox = () => {
+    for (const s of selectors) {
+      const el = [...document.querySelectorAll(s)].find(isVis);
+      if (el) return el;
+    }
+    return null;
+  };
+  const box = await cgptWaitFor(findBox, 6000);
+  if (!box) return { ok: false, reason: 'composer_not_found' };
+  box.focus();
+  if (box.tagName === 'TEXTAREA') {
+    box.value = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    return { ok: true };
+  }
+  try {
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(box);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    if (!document.execCommand('insertText', false, text)) {
+      box.textContent = text;
+      box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    }
+  } catch {
+    box.textContent = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'santri:fill_prompt' && typeof msg.text === 'string') {
+    cgptFillPrompt(msg.text).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+    return true;
+  }
   if (msg?.type === 'chatgpt:state') {
     const reply = () => sendResponse({ onPluginsPage: cgptOnPluginsPage(), dialogOpen: !!cgptDialog(), ...cgptPluginState() });
     if (msg.follow && cgptOnPluginsPage()) { cgptFollowImported().then(reply, reply); return true; }

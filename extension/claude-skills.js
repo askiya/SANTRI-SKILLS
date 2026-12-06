@@ -77,7 +77,51 @@ async function claudeAssistUpload({ fileName, data }) {
   return { ok: false, stage: outcome === 'rejected' ? 'rejected' : 'upload_button', detail: newLines().join(' ').slice(-240) };
 }
 
+async function claudeFillPrompt(text) {
+  const isVis = (el) => Boolean(el && (el.offsetParent || el.getBoundingClientRect?.().width > 0));
+  const selectors = [
+    'div.ProseMirror[contenteditable="true"]',
+    'div[role="textbox"][contenteditable="true"]',
+    'fieldset [contenteditable="true"]',
+    'textarea',
+  ];
+  const findBox = () => {
+    for (const s of selectors) {
+      const el = [...document.querySelectorAll(s)].find(isVis);
+      if (el) return el;
+    }
+    return null;
+  };
+  const box = await claudeWaitFor(findBox, 6000);
+  if (!box) return { ok: false, reason: 'composer_not_found' };
+  box.focus();
+  if (box.tagName === 'TEXTAREA') {
+    box.value = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    return { ok: true };
+  }
+  try {
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(box);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    if (!document.execCommand('insertText', false, text)) {
+      box.textContent = text;
+      box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    }
+  } catch {
+    box.textContent = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'santri:fill_prompt' && typeof msg.text === 'string') {
+    claudeFillPrompt(msg.text).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+    return true;
+  }
   if (msg?.type === 'claude:state') {
     const names = Array.isArray(msg.names) ? msg.names.filter(n => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(n)) : [];
     sendResponse({ onSkillsPages: claudeOnSkillsPages(), onUploadPage: claudeOnUploadPage(), present: claudeOnSkillsPages() && !claudeOnUploadPage() ? claudeNamesOnPage(names) : [] });

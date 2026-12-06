@@ -131,7 +131,51 @@ async function assistInstall({ root, files }) {
   return { ok: false, stage: 'review_timeout', detail: dialogText() };
 }
 
+async function fillGeminiPrompt(text) {
+  const isVis = (el) => Boolean(el && (el.offsetParent || el.getBoundingClientRect?.().width > 0));
+  const selectors = [
+    'rich-textarea [contenteditable="true"]',
+    '.ql-editor[contenteditable="true"]',
+    'div[role="textbox"][contenteditable="true"]',
+    'textarea',
+  ];
+  const findBox = () => {
+    for (const s of selectors) {
+      const el = [...document.querySelectorAll(s)].find(isVis);
+      if (el) return el;
+    }
+    return null;
+  };
+  const box = await waitFor(findBox, 6000, 150);
+  if (!box) return { ok: false, reason: 'composer_not_found' };
+  box.focus();
+  if (box.tagName === 'TEXTAREA') {
+    box.value = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    return { ok: true };
+  }
+  try {
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(box);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    if (!document.execCommand('insertText', false, text)) {
+      box.textContent = text;
+      box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    }
+  } catch {
+    box.textContent = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'santri:fill_prompt' && typeof msg.text === 'string') {
+    fillGeminiPrompt(msg.text).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
+    return true;
+  }
   if (msg?.type === 'skills:detect') {
     const names = Array.isArray(msg.names) ? msg.names.filter(n => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(n)) : [];
     sendResponse({ onSkillsPage: isSkillsPage(), reviewOpen: reviewOpen(), present: isSkillsPage() ? namesOnPage(names) : [] });

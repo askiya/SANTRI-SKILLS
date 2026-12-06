@@ -45,21 +45,80 @@
     </section>
 
     <section id="catalog-section" class="hidden">
+      <div class="wf-runner-top">
+        <button type="button" id="catalog-back-scene" class="btn-mini">Kembali bangun aplikasi</button>
+      </div>
       <div class="catalog-head">
-        <div><span class="eyebrow">KATALOG</span><h2>Skills &amp; Gems</h2></div>
+        <div><span class="eyebrow">KATALOG LENGKAP</span><h2>Skills &amp; Gems</h2></div>
         <button id="refresh-btn" class="icon-btn" aria-label="Muat ulang katalog" title="Muat ulang">↻</button>
       </div>
       <div id="platform-tabs" class="platform-tabs" role="tablist" aria-label="Platform"></div>
+      <div id="catalog-next-bar" class="bw-unlock-bar hidden"></div>
       <div id="catalog-grid" class="catalog-grid" role="tabpanel"></div>
       <div id="empty-state" class="empty hidden"><strong id="empty-title">Belum ada item</strong><p id="empty-text">Katalog premium belum tersedia.</p></div>
+      <div id="catalog-manual-start" class="bw-manual-start hidden">
+        <button type="button" id="bw-start-manual" class="link-btn">Kembali bangun aplikasi</button>
+      </div>
+    </section>
+
+    <section id="workflow-section" class="hidden" aria-label="Bangun aplikasi">
+      <div id="wf-picker">
+        <div id="bw-stage" class="bw-stage"></div>
+        <div id="wf-list" class="wf-list hidden"></div>
+      </div>
+
+      <div id="wf-runner" class="hidden">
+        <div class="wf-runner-top">
+          <button type="button" id="wf-back" class="btn-mini">← Daftar Workflow</button>
+          <button type="button" id="wf-reset" class="btn-mini btn-mini-muted" title="Reset centang workflow ini">Reset</button>
+        </div>
+        <div class="wf-header-card">
+          <div class="wf-header-row">
+            <span id="wf-badge" class="wf-badge"></span>
+            <span id="wf-duration" class="wf-duration"></span>
+          </div>
+          <h2 id="wf-title" class="wf-title"></h2>
+          <p id="wf-summary" class="wf-summary"></p>
+          <div class="wf-prog-row">
+            <span id="wf-prog-text" class="wf-prog-text">0 dari 0 langkah</span>
+            <strong id="wf-prog-pct" class="wf-prog-pct">0%</strong>
+          </div>
+          <div class="wf-prog-bar" aria-hidden="true"><div id="wf-prog-fill" class="wf-prog-fill"></div></div>
+        </div>
+
+        <details id="wf-vars-box" class="wf-card" open>
+          <summary class="wf-card-summary"><span>Data Proyek (Auto-Isi Config &amp; URL)</span><span class="wf-chevron">▾</span></summary>
+          <div id="wf-fields" class="wf-fields"></div>
+        </details>
+
+        <div id="wf-station-box" class="wf-card hidden">
+          <div class="wf-station-head">
+            <div>
+              <span class="eyebrow">FILE STATION 1-KLIK</span>
+              <h3 class="wf-sub-title">Tempel Kode ke Apps Script</h3>
+            </div>
+            <button type="button" id="wf-zip-clear" class="btn-mini btn-mini-muted hidden">Ganti ZIP</button>
+          </div>
+          <div id="wf-dropzone" class="wf-dropzone" tabindex="0" role="button" aria-label="Pilih atau tarik file ZIP proyek Apps Script">
+            <input id="wf-zip-input" type="file" accept=".zip,application/zip" class="hidden">
+            <strong>Tarik ZIP proyek ke sini</strong>
+            <span>atau klik untuk memilih file <code>.zip</code> berisi <code>appsscript.json</code> &amp; <code>*.gs</code></span>
+          </div>
+          <div id="wf-station-active" class="hidden"></div>
+        </div>
+
+        <div id="wf-stages" class="wf-stages"></div>
+      </div>
     </section>
 
     <section id="install" class="panel hidden" aria-labelledby="install-title" aria-live="polite">
       <button id="install-close" class="close-btn" aria-label="Tutup">×</button>
+      <div id="install-art" class="scene-art"></div>
       <span id="install-eyebrow" class="eyebrow">PASANG KE GEMINI</span>
       <h2 id="install-title">Menyiapkan skill…</h2>
       <ol id="install-steps" class="install-steps"></ol>
       <p id="install-hint" class="install-hint hidden"></p>
+      <button id="install-continue-flow" class="btn btn-primary hidden">Lanjut bangun aplikasi</button>
       <button id="install-manual" class="btn btn-secondary hidden">Pasang manual</button>
     </section>
 
@@ -75,7 +134,9 @@
     </section>
   </main>
 
-  <footer><span>Santriverse</span><button id="logout-btn" class="link-btn hidden">Keluar</button></footer>
+  <nav id="scene-nav" class="scene-nav hidden" aria-label="Pindah scene"><button type="button" id="scene-back">Kembali</button><button type="button" id="scene-next">Lanjut</button></nav>
+
+  <footer><span>Santriverse</span><div class="footer-links"><button id="bw-reset" class="link-btn hidden">Mulai ulang</button><button id="footer-catalog-btn" class="link-btn hidden">Semua Skills</button><button id="logout-btn" class="link-btn hidden">Keluar</button></div></footer>
 
   <script src="auth.js"></script>
   <script src="consent.js"></script>
@@ -86,6 +147,10 @@
   <script src="chatgpt-adapter.js"></script>
   <script src="claude-skill.js"></script>
   <script src="claude-adapter.js"></script>
+  <script src="workflows.js"></script>
+  <script src="file-station.js"></script>
+  <script src="basic-wizard.js"></script>
+  <script src="scene-art.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

@@ -21,11 +21,29 @@
   const consentSection = $('#consent-section');
   const premiumSection = $('#premium-section');
   const catalogSection = $('#catalog-section');
+  const workflowSection = $('#workflow-section');
   const tutorialSection = $('#tutorial');
   const installSection = $('#install');
+  const footerCatalogBtn = $('#footer-catalog-btn');
   const notice = $('#notice');
-  const PANELS = [loginSection, consentSection, premiumSection, catalogSection, tutorialSection, installSection];
-  const only = (el) => PANELS.forEach(p => (p === el ? show(p) : hide(p)));
+  const sceneNav = $('#scene-nav');
+  const PANELS = [loginSection, consentSection, premiumSection, catalogSection, workflowSection, tutorialSection, installSection];
+  const only = (el) => {
+    PANELS.forEach(p => (p === el ? show(p) : hide(p)));
+    const inScene = el === workflowSection || (el === installSection && Boolean(flowScene));
+    inScene ? show(sceneNav) : hide(sceneNav);
+    inScene ? syncSceneNav() : hide($('#bw-reset'));
+    if (footerCatalogBtn) {
+      if (currentSession?.token && (el === workflowSection || el === catalogSection)) {
+        footerCatalogBtn.textContent = el === workflowSection ? 'Semua Skills' : 'Bangun aplikasi';
+        show(footerCatalogBtn);
+      } else {
+        hide(footerCatalogBtn);
+      }
+    }
+  };
+  let flowScene = null; // scene yang sedang memasang skill; null bila pasang dari katalog
+  let stationState = null;
 
   function showNotice(msg, level) {
     notice.textContent = msg;
@@ -41,6 +59,7 @@
   function showPremiumGate(message) {
     currentSession = null;
     catalogItems = [];
+    stationState = null;
     hide($('#logout-btn'));
     $('#premium-text').textContent = message || 'Akun ini belum Premium. Upgrade untuk memasang Skills Santriverse ke Gemini, ChatGPT, dan Claude.';
     only(premiumSection);
@@ -49,6 +68,7 @@
     if (error?.code === 'premium_required') { showPremiumGate(); return; }
     if (error?.status === 401) {
       currentSession = null;
+      stationState = null;
       hide($('#logout-btn'));
       only(loginSection);
       showNotice('Sesi berakhir. Hubungkan ulang akun Santriverse.', 'warn');
@@ -151,7 +171,7 @@
     $(`#platform-tabs [data-platform="${activePlatform}"]`)?.focus();
   });
 
-  async function loadCatalog() {
+  async function loadCatalog({ stayInCatalog = false } = {}) {
     const grid = $('#catalog-grid');
     const empty = $('#empty-state');
     grid.innerHTML = '<p style="color:var(--muted)">Memuat katalog…</p>';
@@ -168,10 +188,15 @@
         only(consentSection);
         return;
       }
-      only(catalogSection);
       const fromTab = await platformFromActiveTab();
       if (fromTab) activePlatform = fromTab;
       await renderCatalog();
+      if (stayInCatalog) {
+        only(catalogSection);
+      } else {
+        await loadBasicWizardState();
+        await goScene(bwState.scene);
+      }
       refreshDetection();
     } catch (err) {
       grid.innerHTML = '';
@@ -190,6 +215,7 @@
       .map(item => renderCard({ ...item, status: statusFor(item, stored), reported: Boolean(stored[item.id]?.reported) }, platform))
       .join('');
     const empty = $('#empty-state');
+    await updateCatalogUnlockBar();
     if (items.length) { hide(empty); return; }
     $('#empty-title').textContent = catalogItems.length ? `Belum ada skill untuk ${PLATFORMS[platform].label}` : 'Belum ada item';
     $('#empty-text').textContent = catalogItems.length ? 'Coba tab platform lain.' : 'Katalog premium belum tersedia.';
@@ -214,7 +240,10 @@
         }
       }
     }
-    if (changed) renderCatalog();
+    if (changed) {
+      await renderCatalog();
+      if (!workflowSection.classList.contains('hidden') && sceneById(bwState.scene).skill) await renderScene();
+    }
   }
 
   // ── Consent (server-versioned) ──────────────────────────────────────────
@@ -234,7 +263,7 @@
     }
   });
 
-  $('#refresh-btn').addEventListener('click', loadCatalog);
+  $('#refresh-btn').addEventListener('click', () => loadCatalog({ stayInCatalog: true }));
 
   // ── ChatGPT plugin packaging ───────────────────────────────────────────────
   async function extensionLogo() {
@@ -380,6 +409,7 @@
   async function installItem(item, target = 'gemini', { updateOf = null } = {}) {
     if (installing) return;
     installing = true;
+    const flow = flowScene;
     const update = target === 'chatgpt' && updateOf;
     const cfg = update ? TARGETS.chatgptUpdate : TARGETS[target];
     currentSteps = cfg.steps;
@@ -393,9 +423,13 @@
     };
     installSection.dataset.itemId = item.id;
     installSection.dataset.target = target;
+    flow ? installSection.classList.add('in-scene') : installSection.classList.remove('in-scene');
+    $('#install-art').innerHTML = flow ? sceneArt('skill', esc(PLATFORMS[target].label)) : '';
+    installSection.classList.remove('is-done', 'is-leaving');
     $('#install-eyebrow').textContent = cfg.eyebrow;
     $('#install-title').textContent = item.title || item.name || 'Skill';
     hide($('#install-manual'));
+    hide($('#install-continue-flow'));
     setHint('');
     only(installSection);
 
@@ -458,6 +492,7 @@
         await writeStatus(item.id, { name: skill.name, version: item.version, status: 'detected', pluginId: updateOf }, target);
         $('#install-title').textContent = cfg.doneTitle;
         setHint(`ChatGPT sudah memakai versi ${item.version}; status di panel disinkronkan. ${cfg.doneHint(skill.name, pluginTitle)}`, 'good');
+        onInstallSucceeded(item, target, flow);
         renderCatalog();
         return;
       }
@@ -481,13 +516,46 @@
       await writeStatus(item.id, { name: skill.name, version: item.version, status: 'detected', pluginId: target === 'chatgpt' ? installed : null }, target);
       $('#install-title').textContent = cfg.doneTitle;
       setHint(cfg.doneHint(skill.name, pluginTitle), 'good');
+      onInstallSucceeded(item, target, flow);
       renderCatalog();
     } finally {
       installing = false;
     }
   }
 
-  $('#install-close').addEventListener('click', () => { only(catalogSection); renderCatalog(); });
+  async function onInstallSucceeded(item, target, flow) {
+    if (flow) {
+      const watching = () => flowScene === flow && !installSection.classList.contains('hidden');
+      if (bwState.scene === flow) sceneInstalled = true;
+      if (!watching()) { // member sudah menekan Kembali: cukup segarkan scene-nya
+        if (bwState.scene === flow && !workflowSection.classList.contains('hidden')) renderScene();
+        return;
+      }
+      syncSceneNav();
+      installSection.classList.add('is-done');
+      await wait(1600);
+      if (!watching()) return;
+      installSection.classList.add('is-leaving');
+      await wait(LEAVE_MS / 2);
+      if (watching()) await goScene(neighborScene(flow, 1), 1);
+      installSection.classList.remove('is-leaving');
+      return;
+    }
+    const contBtn = $('#install-continue-flow');
+    const slug = String(item?.slug || item?.name || '').toLowerCase();
+    if (contBtn && slug.includes('archon')) {
+      bwState.ai.prd = target;
+      saveBasicWizardState();
+      show(contBtn);
+    }
+  }
+
+  $('#install-continue-flow')?.addEventListener('click', () => goScene('idea', 1));
+
+  $('#install-close').addEventListener('click', () => {
+    only(catalogSection);
+    renderCatalog();
+  });
   $('#install-manual').addEventListener('click', () => showTutorial('skill', installSection.dataset.itemId, installSection.dataset.target || 'gemini'));
 
   // ── Card actions (event delegation) ───────────────────────────────────────
@@ -561,7 +629,7 @@
     only(tutorialSection);
   }
 
-  $('#tutorial-close').addEventListener('click', () => only(catalogSection));
+  $('#tutorial-close').addEventListener('click', () => (flowScene ? goScene(flowScene, -1) : only(catalogSection)));
   $('#tutorial-download').addEventListener('click', (e) => {
     const item = catalogItems.find(p => String(p.id) === String(tutorialSection.dataset.itemId));
     downloadItem(item, e.currentTarget, tutorialSection.dataset.target || 'gemini');
@@ -582,8 +650,959 @@
       await writeStatus(item.id, { name: item.slug, version: item.version, status: 'detected', reported: true }, 'claude');
     }
     showNotice('Status dicatat sebagai laporan member. Bukan verifikasi otomatis.', 'info');
+    if (flowScene) {
+      const sc = sceneById(flowScene);
+      bwState[sc.bypass] = true;
+      return goScene(neighborScene(sc.id, 1), 1);
+    }
     only(catalogSection);
     renderCatalog();
+  });
+
+  // ── Alur bangun aplikasi (Gemini -> Stitch -> Claude -> Apps Script) ──
+  const BW_STORAGE_KEY = 'basic_wizard_v1';
+  let bwState = defaultBasicState();
+  let bwLoaded = false;
+
+  async function loadBasicWizardState() {
+    if (bwLoaded) return bwState;
+    try {
+      const res = await chrome.storage.local.get(BW_STORAGE_KEY);
+      if (res?.[BW_STORAGE_KEY] && typeof normalizeBasicState === 'function') {
+        bwState = normalizeBasicState(res[BW_STORAGE_KEY]);
+      }
+    } catch { /* ignore */ }
+    bwLoaded = true;
+    return bwState;
+  }
+
+  async function saveBasicWizardState() {
+    try { await chrome.storage.local.set({ [BW_STORAGE_KEY]: bwState }); } catch { /* ignore */ }
+  }
+
+  function waitForTabReady(tabId, timeoutMs = 12000) {
+    return new Promise((resolve) => {
+      if (!chrome.tabs?.onUpdated) return resolve();
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        chrome.tabs.onUpdated.removeListener(onUpd);
+        clearTimeout(timer);
+        resolve();
+      };
+      const onUpd = (id, info) => {
+        if (id === tabId && info.status === 'complete') done();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      chrome.tabs.onUpdated.addListener(onUpd);
+      chrome.tabs.get?.(tabId).then(t => { if (t?.status === 'complete') done(); }).catch(() => {});
+    });
+  }
+
+  async function sendPromptToAiTab(aiId, promptText, label) {
+    const target = typeof BASIC_AI_TARGETS !== 'undefined' ? BASIC_AI_TARGETS[aiId] || BASIC_AI_TARGETS.gemini : null;
+    if (!target) return copyToClipboard(promptText, label || 'Prompt');
+    let tab = null;
+    try {
+      if (typeof chrome.tabs?.query === 'function') {
+        const tabs = await chrome.tabs.query({ url: `https://${target.host}/*` });
+        const chatTabs = (tabs || []).filter(t => !/\/(customize\/skills|plugins)(\/|$)/i.test(t.url || ''));
+        tab = chatTabs.find(t => t.active) || chatTabs[0] || null;
+      }
+      if (tab?.id) {
+        await chrome.tabs.update(tab.id, { active: true });
+      } else {
+        tab = await chrome.tabs.create({ url: target.url, active: true });
+        if (tab?.id) await waitForTabReady(tab.id, 12000);
+      }
+    } catch {
+      tab = null;
+    }
+
+    if (tab?.id && typeof chrome.tabs?.sendMessage === 'function') {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await chrome.tabs.sendMessage(tab.id, { type: 'santri:fill_prompt', text: promptText });
+          if (res?.ok) {
+            showNotice(`Prompt otomatis diisi di ${target.label}! Periksa lalu klik Kirim.`, 'good');
+            return true;
+          }
+        } catch { /* content script may still be mounting */ }
+        await new Promise(r => setTimeout(r, 450));
+      }
+    }
+    await copyToClipboard(promptText, label || 'Prompt');
+    showNotice(`Tab ${target.label} dibuka & prompt disalin — tekan Ctrl+V di kotak chat.`, 'info');
+    return false;
+  }
+
+  async function skillInstallStatusFor(coreSkill, aiId) {
+    const item = typeof findCatalogSkill === 'function' ? findCatalogSkill(catalogItems, coreSkill, aiId) : null;
+    if (!item) return { item: null, installed: false };
+    const stored = await readStatuses(aiId);
+    const st = statusFor(item, stored);
+    return { item, installed: st === 'detected' };
+  }
+
+  // ── Scene: satu tugas di tengah panel, bergeser ke scene berikutnya ───────
+  const DONE_HOLD_MS = 900; // centang sempat terlihat sebelum scene bergeser
+  const LEAVE_MS = 520; // sama dengan durasi geser scene di sidepanel.css
+  let sceneSeq = 0;
+  let sceneInstalled = false;
+  let advanceTimer = null;
+
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const urlCheck = () => (typeof validateGasExecUrl === 'function' ? validateGasExecUrl(bwState.gasExecUrl) : { ok: false, clean: '' });
+  const coreSkillOf = (sc) => BASIC_CORE_SKILLS.find(s => s.key === sc.skill);
+  const aiLabelOf = (id) => BASIC_AI_TARGETS[id]?.label || id;
+
+  /** Pindah scene. `dir`: 1 maju, -1 mundur. */
+  async function goScene(id, dir = 1) {
+    if (!currentSession?.token) return;
+    clearTimeout(advanceTimer);
+    await loadBasicWizardState();
+    // Datang dari layar lain: scene lama tidak terlihat, jadi tidak perlu ikut bergeser keluar.
+    if (workflowSection.classList.contains('hidden')) $('#bw-stage').innerHTML = '';
+    flowScene = null;
+    bwState.scene = sceneById(id).id;
+    saveBasicWizardState();
+    only(workflowSection);
+    hide($('#wf-runner'));
+    show($('#wf-picker'));
+    await renderScene(dir);
+  }
+
+  /** Tugas selesai: centang muncul di animasi, lalu scene bergeser sendiri. */
+  function completeScene() {
+    const from = bwState.scene;
+    $('#bw-stage .scene')?.classList.add('is-done');
+    const msg = $('#scene-need');
+    if (msg) msg.textContent = '';
+    syncSceneNav();
+    clearTimeout(advanceTimer);
+    advanceTimer = setTimeout(() => {
+      if (bwState.scene === from && !workflowSection.classList.contains('hidden')) goScene(neighborScene(from, 1), 1);
+    }, DONE_HOLD_MS);
+  }
+
+  function syncSceneNav() {
+    const back = $('#scene-back');
+    const next = $('#scene-next');
+    const reset = $('#bw-reset');
+    const sc = sceneById(bwState.scene);
+    const first = sc.id === BASIC_SCENES[0].id;
+    back.style.visibility = first && !flowScene ? 'hidden' : 'visible';
+    sc.id === 'done' ? hide(next) : show(next);
+    first || flowScene ? hide(reset) : show(reset);
+    const urlOk = urlCheck().ok;
+    const ready = sceneReady(bwState, sc.id, { installed: sceneInstalled, urlOk });
+    next.textContent = sc.skill && !ready ? 'Sudah terpasang' : sc.next || 'Lanjut';
+    ready ? next.classList.add('is-ready') : next.classList.remove('is-ready');
+  }
+
+  $('#scene-back')?.addEventListener('click', () => {
+    if (flowScene) return goScene(flowScene, -1); // keluar dari layar proses pasang
+    return goScene(neighborScene(bwState.scene, -1), -1);
+  });
+
+  async function nextScene() {
+    const sc = sceneById(bwState.scene);
+    const need = sceneNeed(bwState, sc.id, { urlOk: urlCheck().ok });
+    if (need) {
+      const msg = $('#scene-need');
+      if (msg) {
+        msg.textContent = need;
+        msg.classList.remove('nudge');
+        void msg.offsetWidth; // ulangi animasi
+        msg.classList.add('nudge');
+      }
+      $('#bw-stage [data-bw-field]')?.focus?.();
+      return;
+    }
+    if (sc.skill && !sceneInstalled) bwState[sc.bypass] = true;
+    await goScene(neighborScene(sc.id, 1), 1);
+  }
+  $('#scene-next')?.addEventListener('click', nextScene);
+
+  async function updateCatalogUnlockBar() {
+    const bar = $('#catalog-next-bar');
+    const manual = $('#catalog-manual-start');
+    if (bar) hide(bar);
+    if (manual) hide(manual);
+  }
+
+  footerCatalogBtn?.addEventListener('click', async () => {
+    if (!currentSession?.token) return;
+    if (workflowSection.classList.contains('hidden')) {
+      await goScene(bwState.scene);
+    } else {
+      clearTimeout(advanceTimer);
+      only(catalogSection);
+      await renderCatalog();
+    }
+  });
+
+  $('#catalog-back-scene')?.addEventListener('click', () => goScene(bwState.scene, -1));
+  $('#bw-start-manual')?.addEventListener('click', () => goScene(bwState.scene, -1));
+
+  const mainBtn = (attr, label) => `<button type="button" class="bw-btn-main" ${attr}>${label}</button>`;
+  const quietBtn = (attr, label) => `<button type="button" class="scene-quiet" ${attr}>${label}</button>`;
+  const pasteBox = (key, label, placeholder, upload) => `
+    <textarea class="bw-textarea" data-bw-field="${key}" aria-label="${label}" placeholder="${placeholder}">${esc(bwState[key])}</textarea>
+    ${upload ? quietBtn(`data-bw-upload="${key}"`, 'Pilih file .md atau .txt') : ''}`;
+
+  function skillSceneBody(sc, item, installed) {
+    const aiId = bwState.ai[sc.stage];
+    const label = esc(aiLabelOf(aiId));
+    const picker = `<div class="scene-ai" role="group" aria-label="Pasang di AI mana">${Object.values(BASIC_AI_TARGETS)
+      .map(a => `<button type="button" data-bw-ai="${esc(sc.stage)}" data-bw-ai-id="${esc(a.id)}" aria-pressed="${a.id === aiId}">${esc(a.label)}</button>`).join('')}</div>`;
+    if (!item) return `<p class="scene-note">Skill ini belum ada di katalog untuk ${label}. Pilih AI lain, atau lanjut dulu.</p>${picker}`;
+    const attrs = `data-bw-install="${esc(sc.skill)}" data-bw-platform="${esc(aiId)}"`;
+    const zip = item.file_size ? quietBtn(`data-bw-download="${esc(sc.skill)}" data-bw-platform="${esc(aiId)}"`, 'Download ZIP') : '';
+    return `${installed
+      ? `<p class="scene-ok">Sudah terpasang di ${label}</p>`
+      : mainBtn(attrs, `Pasang ke ${label}`)}
+      ${picker}
+      <div class="scene-links">${installed ? quietBtn(attrs, 'Pasang ulang') : ''}${zip}</div>`;
+  }
+
+  function sceneBody(sc, ai) {
+    switch (sc.id) {
+      case 'idea': return `
+        <input type="text" class="scene-input" data-bw-field="appIdea" aria-label="Ide aplikasi" value="${esc(bwState.appIdea)}" placeholder="Contoh: kasir toko sembako" autocomplete="off">
+        <div class="bw-chips">${IDEA_PRESETS.map(p => `<button type="button" class="bw-chip" data-bw-idea-preset="${esc(p)}">${esc(p)}</button>`).join('')}</div>`;
+      case 'prd-chat': return mainBtn('data-bw-send="prd-init"', `Buka ${ai}`) + quietBtn('data-bw-copy="prd-init"', 'Salin prompt saja');
+      case 'prd-save': return pasteBox('prdText', 'PRD dari ARCHON', 'Tempel PRD di sini', true)
+        + quietBtn('data-bw-send="prd-rec"', 'Bingung menjawab? Isi “pakai rekomendasi”');
+      case 'pin': return `${mainBtn('data-bw-pin="1"', 'Buka Pinterest')}
+        <input type="text" class="scene-input" data-bw-field="pinterestQuery" aria-label="Kata kunci Pinterest" value="${esc(bwState.pinterestQuery)}" placeholder="Kata kunci lain (opsional)" autocomplete="off">`;
+      case 'design': return mainBtn('data-bw-send="stitch-1"', `Buka ${ai}`) + quietBtn('data-bw-copy="stitch-1"', 'Salin prompt saja');
+      case 'design-save': return pasteBox('designMd', 'Isi DESIGN.md', 'Tempel DESIGN.md di sini', true);
+      case 'prompt': return mainBtn('data-bw-send="stitch-2"', `Buka ${ai}`) + quietBtn('data-bw-copy="stitch-2"', 'Salin prompt saja');
+      case 'prompt-save': return pasteBox('stitchMasterPrompt', 'Prompt Google Stitch', 'Tempel prompt bahasa Inggris di sini', false);
+      case 'stitch': return `${mainBtn('data-bw-stitch-open="https://stitch.withgoogle.com"', 'Buka Google Stitch')}
+        <div class="bw-actions-2">
+          <button type="button" class="bw-btn-sub" data-bw-copy="raw-design"${bwState.designMd.trim() ? '' : ' disabled'}>Salin DESIGN.md</button>
+          <button type="button" class="bw-btn-sub" data-bw-copy="raw-stitch"${bwState.stitchMasterPrompt.trim() ? '' : ' disabled'}>Salin prompt</button>
+        </div>`;
+      case 'build': return `${mainBtn('data-bw-send="build-init"', `Buka ${ai}`)}${quietBtn('data-bw-copy="build-init"', 'Salin prompt saja')}
+        ${bwState.ai.build === 'claude' ? '<p class="scene-note">Di Claude, pastikan Code execution aktif di Settings, Capabilities.</p>' : ''}`;
+      case 'acc-kode': return mainBtn('data-bw-acc="acc-kode"', 'Setujui Kode.gs') + quietBtn('data-bw-acc="lanjut-kode"', 'Kodenya terpotong, minta lanjutkan');
+      case 'acc-index': return mainBtn('data-bw-acc="acc-index"', 'Setujui tampilan') + quietBtn('data-bw-acc="fix-index"', 'Belum cocok, minta revisi');
+      case 'files': {
+        const check = inspectSantrimanFiles(bwState.kodeGs, bwState.indexHtml);
+        const badge = (ok, name) => `<span class="${ok ? 'bw-badge-ok' : 'bw-badge-warn'}">${ok ? `✓ ${name}` : `${name} belum ada`}</span>`;
+        return `
+        <div id="bw-g6-drop" class="wf-dropzone" tabindex="0" role="button" aria-label="Pilih atau tarik file Kode.gs, Index.html, atau ZIP">
+          <input id="bw-g6-file" type="file" accept=".gs,.js,.html,.htm,.zip,.txt" multiple class="hidden">
+          <strong>Tarik file ke sini</strong><span>atau klik untuk memilih</span>
+        </div>
+        <div class="bw-checks">${badge(check.kodeChecks.present, 'Kode.gs')}${badge(check.indexChecks.present, 'Index.html')}</div>
+        ${check.kodeChecks.present && check.indexChecks.present && check.warnings.length ? `<p class="scene-note is-warn">${esc(check.warnings.join(' '))}</p>` : ''}
+        <details class="scene-more"><summary>Tempel manual</summary>
+          ${pasteBox('kodeGs', 'Isi Kode.gs', 'Isi Kode.gs', false)}${pasteBox('indexHtml', 'Isi Index.html', 'Isi Index.html', false)}
+        </details>`;
+      }
+      case 'sheet': return mainBtn('data-bw-sheets-open="https://sheets.new"', 'Buat Spreadsheet baru');
+      case 'paste-kode': return mainBtn('data-bw-copy="g6-kode"', 'Salin Kode.gs');
+      case 'paste-index': return mainBtn('data-bw-copy="g6-index"', 'Salin Index.html') + quietBtn('data-bw-copy="g6-index-name"', 'Salin nama “Index”');
+      case 'url': return `<input type="url" class="scene-input" data-bw-field="gasExecUrl" aria-label="URL aplikasi" value="${esc(bwState.gasExecUrl)}" placeholder="https://script.google.com/macros/s/.../exec">`;
+      case 'done': {
+        const url = urlCheck();
+        return `<p class="scene-ok">${esc(bwState.appIdea || 'Web app Santriverse')}</p>
+        ${url.ok ? mainBtn(`data-bw-open-url="${esc(url.clean)}"`, 'Buka aplikasimu') : ''}
+        <div class="scene-links">${quietBtn('data-bw-new-quest="1"', 'Bikin aplikasi lagi')}${quietBtn('data-bw-open-catalog="1"', 'Lihat semua skill')}</div>`;
+      }
+      default: return '';
+    }
+  }
+
+  /** `dir` 1/-1 menggeser scene lama keluar; 0 hanya menyegarkan isi scene yang sama. */
+  async function renderScene(dir = 0) {
+    const wrap = $('#bw-stage');
+    if (!wrap || typeof BASIC_SCENES === 'undefined') return;
+    const seq = ++sceneSeq;
+    const sc = sceneById(bwState.scene);
+    const ai = sc.stage ? esc(aiLabelOf(bwState.ai[sc.stage])) : '';
+    const { item, installed } = sc.skill ? await skillInstallStatusFor(coreSkillOf(sc), bwState.ai[sc.stage]) : { item: null, installed: false };
+    if (seq !== sceneSeq) return; // sudah ada render yang lebih baru
+    sceneInstalled = installed;
+    const body = sc.skill ? skillSceneBody(sc, item, installed) : sceneBody(sc, ai);
+    const fill = (t) => esc(t).replace('{ai}', ai);
+    const ready = sc.skill && (installed || bwState[sc.bypass]);
+    const old = dir && typeof wrap.insertAdjacentHTML === 'function' ? wrap.querySelector('.scene:not(.is-leaving)') : null;
+
+    const html = `<div class="scene${dir ? ' is-entering' : ''}${ready ? ' is-done' : ''}" data-scene="${sc.id}" style="--dir:${dir || 1}">
+      <div class="scene-art">${sceneArt(sc.art, ai)}</div>
+      <h2 class="scene-title" tabindex="-1">${fill(sc.title)}</h2>
+      <p class="scene-text">${fill(sc.text)}</p>
+      <div class="scene-body">${body}</div>
+      <p id="scene-need" class="scene-need" role="status"></p>
+    </div>`;
+    if (old) {
+      wrap.querySelectorAll('.is-leaving').forEach(el => el.remove());
+      old.classList.remove('is-entering');
+      old.classList.add('is-leaving');
+      old.style.setProperty('--dir', dir);
+      old.inert = true;
+      wrap.insertAdjacentHTML('afterbegin', html);
+      setTimeout(() => old.remove(), LEAVE_MS);
+    } else {
+      wrap.innerHTML = html;
+    }
+    syncSceneNav();
+    if (dir && document.hasFocus?.()) wrap.querySelector('.scene-title')?.focus?.({ preventScroll: true });
+    if (dir && typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+  }
+
+  function promptForBasicAction(key) {
+    if (key === 'prd-init') return { ai: bwState.ai.prd, text: buildGate2PrdPrompt(bwState), label: 'Prompt ARCHON' };
+    if (key === 'prd-rec') return { ai: bwState.ai.prd, text: 'pakai rekomendasi', label: 'Jawaban rekomendasi' };
+    if (key === 'stitch-1') return { ai: bwState.ai.stitch, text: buildGate3DesignPrompt(bwState), label: 'Prompt Stitch 1/2' };
+    if (key === 'stitch-2') return { ai: bwState.ai.stitch, text: buildGate3StitchPackPrompt(bwState), label: 'Prompt Stitch 2/2 + PRD' };
+    if (key === 'build-init') return { ai: bwState.ai.build, text: buildGate5ClaudePrompt(bwState), label: 'Prompt BUILD Santriman' };
+    if (key === 'raw-design') return { ai: null, text: bwState.designMd.trim(), label: 'DESIGN.md' };
+    if (key === 'raw-stitch') return { ai: null, text: bwState.stitchMasterPrompt.trim(), label: 'Master Prompt Stitch' };
+    if (key === 'g6-kode') return { ai: null, text: cleanCodeFence(bwState.kodeGs), label: 'Kode.gs' };
+    if (key === 'g6-index-name') return { ai: null, text: 'Index', label: 'Nama "Index"' };
+    if (key === 'g6-index') return { ai: null, text: cleanCodeFence(bwState.indexHtml), label: 'Index.html' };
+    return null;
+  }
+
+  async function handleGate6Files(fileList) {
+    let loaded = 0;
+    for (const file of Array.from(fileList || [])) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.zip')) {
+        try {
+          const entries = await readZip(await file.arrayBuffer());
+          const dec = new TextDecoder('utf-8');
+          for (const e of entries) {
+            const p = e.path.toLowerCase();
+            if (p.endsWith('.gs') && !p.includes('__macosx')) { bwState.kodeGs = cleanCodeFence(dec.decode(e.bytes)); loaded++; }
+            else if ((p.endsWith('index.html') || p.endsWith('.html')) && !p.includes('__macosx')) { bwState.indexHtml = cleanCodeFence(dec.decode(e.bytes)); loaded++; }
+          }
+        } catch (err) {
+          showNotice(err?.message || 'Gagal membaca ZIP.', 'error');
+        }
+      } else {
+        const text = cleanCodeFence(await file.text());
+        if (lower.endsWith('.gs') || lower.endsWith('.js')) { bwState.kodeGs = text; loaded++; }
+        else if (lower.endsWith('.html') || lower.endsWith('.htm')) { bwState.indexHtml = text; loaded++; }
+      }
+    }
+    if (loaded) {
+      saveBasicWizardState();
+      await renderScene();
+      // Ada peringatan? Biarkan terbaca dulu; member menekan Lanjut sendiri.
+      const check = inspectSantrimanFiles(bwState.kodeGs, bwState.indexHtml);
+      if (check.ready && !check.warnings.length) completeScene();
+    } else {
+      showNotice('Pilih file Kode.gs (.gs), Index.html (.html), atau .zip.', 'warn');
+    }
+  }
+
+  let resetTimer = null;
+  function disarmReset() {
+    clearTimeout(resetTimer);
+    const btn = $('#bw-reset');
+    delete btn.dataset.armed;
+    btn.textContent = 'Mulai ulang';
+  }
+  $('#bw-reset')?.addEventListener('click', async () => {
+    const btn = $('#bw-reset');
+    if (!btn.dataset.armed) { // PRD dan kode yang sudah ditempel ikut terhapus: minta klik kedua
+      btn.dataset.armed = '1';
+      btn.textContent = 'Hapus progres?';
+      resetTimer = setTimeout(disarmReset, 3500);
+      return;
+    }
+    disarmReset();
+    bwState = defaultBasicState();
+    await goScene(bwState.scene, -1);
+  });
+
+  const SENT_FLAGS = { 'prd-init': 'prdSent', 'stitch-1': 'stitch1Sent', 'stitch-2': 'stitch2Sent', 'build-init': 'buildSent' };
+  const ACC_FLAGS = { 'acc-kode': 'kodeAccDone', 'acc-index': 'indexAccDone' };
+
+  $('#bw-stage')?.addEventListener('click', async (e) => {
+    const presetBtn = e.target.closest('[data-bw-idea-preset]');
+    if (presetBtn) {
+      bwState.appIdea = presetBtn.dataset.bwIdeaPreset;
+      saveBasicWizardState();
+      const inp = $('#bw-stage [data-bw-field="appIdea"]');
+      if (inp) inp.value = bwState.appIdea;
+      completeScene();
+      return;
+    }
+    const aiBtn = e.target.closest('[data-bw-ai]');
+    if (aiBtn) {
+      bwState.ai[aiBtn.dataset.bwAi] = aiBtn.dataset.bwAiId;
+      bwState[sceneById(bwState.scene).bypass] = false; // "Sudah terpasang" hanya berlaku untuk AI sebelumnya
+      saveBasicWizardState();
+      await renderScene();
+      $(`#bw-stage [data-bw-ai-id="${bwState.ai[aiBtn.dataset.bwAi]}"]`)?.focus?.();
+      return;
+    }
+    if (e.target.closest('[data-bw-new-quest]')) {
+      const { ai, archonBypassInstall, stitchBypassInstall, buildBypassInstall } = bwState;
+      bwState = { ...defaultBasicState(), ai, archonBypassInstall, stitchBypassInstall, buildBypassInstall };
+      await goScene('idea', 1);
+      return;
+    }
+    if (e.target.closest('[data-bw-open-catalog]')) {
+      only(catalogSection);
+      await renderCatalog();
+      return;
+    }
+    const instBtn = e.target.closest('[data-bw-install]');
+    if (instBtn) {
+      const sk = BASIC_CORE_SKILLS.find(s => s.key === instBtn.dataset.bwInstall);
+      const plat = instBtn.dataset.bwPlatform || sk?.defaultAi || 'gemini';
+      const item = findCatalogSkill(catalogItems, sk, plat);
+      if (!item) return showNotice('Skill tidak ditemukan di katalog.', 'warn');
+      if (installing && (installSection.dataset.itemId !== String(item.id) || installSection.dataset.target !== plat)) {
+        return showNotice('Pemasangan sebelumnya masih berjalan. Selesaikan dulu di tab AI-nya.', 'warn');
+      }
+      flowScene = bwState.scene;
+      if (installing) return only(installSection); // kembali ke proses yang sedang berjalan
+      installItem(item, plat);
+      return;
+    }
+    const dlBtn = e.target.closest('[data-bw-download]');
+    if (dlBtn) {
+      const sk = BASIC_CORE_SKILLS.find(s => s.key === dlBtn.dataset.bwDownload);
+      const plat = dlBtn.dataset.bwPlatform || sk?.defaultAi || 'gemini';
+      const item = findCatalogSkill(catalogItems, sk, plat);
+      if (item) downloadItem(item, dlBtn, plat);
+      return;
+    }
+    // Tombol yang membuka situs: catat, buka, lalu scene bergeser atau menunggu konfirmasi member.
+    const pinBtn = e.target.closest('[data-bw-pin]');
+    const stitchOpenBtn = e.target.closest('[data-bw-stitch-open]');
+    if (pinBtn || stitchOpenBtn) {
+      bwState[pinBtn ? 'pinOpened' : 'stitchOpened'] = true;
+      saveBasicWizardState();
+      syncSceneNav();
+      navigateBrowser(pinBtn ? buildPinterestSearchUrl(bwState.appIdea, bwState.pinterestQuery) : stitchOpenBtn.dataset.bwStitchOpen);
+      return;
+    }
+    const sheetsOpenBtn = e.target.closest('[data-bw-sheets-open]');
+    if (sheetsOpenBtn) {
+      bwState.sheetsOpened = true;
+      saveBasicWizardState();
+      navigateBrowser(sheetsOpenBtn.dataset.bwSheetsOpen);
+      completeScene();
+      return;
+    }
+    const openUrlBtn = e.target.closest('[data-bw-open-url]');
+    if (openUrlBtn) {
+      navigateBrowser(openUrlBtn.dataset.bwOpenUrl);
+      return;
+    }
+    const sendBtn = e.target.closest('[data-bw-send]');
+    const copyBtn = e.target.closest('[data-bw-copy]');
+    if (sendBtn || (copyBtn && !copyBtn.disabled)) {
+      const act = sendBtn ? sendBtn.dataset.bwSend : copyBtn.dataset.bwCopy;
+      const from = bwState.scene;
+      const p = promptForBasicAction(act);
+      if (!p?.text) return;
+      if (sendBtn) await sendPromptToAiTab(p.ai, p.text, p.label);
+      else await copyToClipboard(p.text, p.label);
+      if (SENT_FLAGS[act]) {
+        bwState[SENT_FLAGS[act]] = true;
+        saveBasicWizardState();
+        if (bwState.scene === from) completeScene();
+      }
+      return;
+    }
+    const accBtn = e.target.closest('[data-bw-acc]');
+    if (accBtn) {
+      const id = accBtn.dataset.bwAcc;
+      const from = bwState.scene;
+      const cmd = SANTRIMAN_ACC_COMMANDS.find(c => c.id === id);
+      if (cmd) await sendPromptToAiTab(bwState.ai.build, cmd.text, cmd.label);
+      if (ACC_FLAGS[id]) {
+        bwState[ACC_FLAGS[id]] = true;
+        saveBasicWizardState();
+        if (bwState.scene === from) completeScene();
+      }
+      return;
+    }
+    const upBtn = e.target.closest('[data-bw-upload]');
+    if (upBtn) {
+      const field = upBtn.dataset.bwUpload;
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.md,.txt,text/markdown,text/plain';
+      inp.onchange = async () => {
+        const f = inp.files?.[0];
+        if (!f) return;
+        bwState[field] = await f.text();
+        saveBasicWizardState();
+        await renderScene();
+        showNotice(`${f.name} dimuat.`, 'good');
+      };
+      inp.click();
+      return;
+    }
+    const drop = e.target.closest('#bw-g6-drop');
+    if (drop && e.target.id !== 'bw-g6-file') {
+      $('#bw-g6-file')?.click();
+    }
+  });
+
+  $('#bw-stage')?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target.id === 'bw-g6-drop') { e.preventDefault(); $('#bw-g6-file')?.click(); return; }
+    if (e.key === 'Enter' && e.target.matches?.('.scene-input') && bwState.scene !== 'pin') { e.preventDefault(); nextScene(); }
+  });
+
+  $('#bw-stage')?.addEventListener('change', (e) => {
+    const fileInp = e.target.closest('#bw-g6-file');
+    if (!fileInp?.files?.length) return;
+    handleGate6Files([...fileInp.files]);
+    fileInp.value = '';
+  });
+
+  $('#bw-stage')?.addEventListener('input', (e) => {
+    const fld = e.target.closest('[data-bw-field]');
+    if (!fld) return;
+    bwState[fld.dataset.bwField] = fld.value;
+    saveBasicWizardState();
+    const msg = $('#scene-need');
+    if (msg) msg.textContent = fld.dataset.bwField === 'gasExecUrl' && fld.value ? urlCheck().error || '' : '';
+    syncSceneNav();
+  });
+
+  $('#bw-stage')?.addEventListener('dragover', (e) => {
+    const drop = e.target.closest('#bw-g6-drop');
+    if (drop) { e.preventDefault(); drop.classList.add('drag-over'); }
+  });
+  $('#bw-stage')?.addEventListener('dragleave', (e) => {
+    const drop = e.target.closest('#bw-g6-drop');
+    if (drop) drop.classList.remove('drag-over');
+  });
+  $('#bw-stage')?.addEventListener('drop', (e) => {
+    const drop = e.target.closest('#bw-g6-drop');
+    if (!drop) return;
+    e.preventDefault();
+    drop.classList.remove('drag-over');
+    if (e.dataTransfer?.files?.length) handleGate6Files(e.dataTransfer.files);
+  });
+
+  // ── Workflow Autopilot & Drop ZIP File Station (Premium-only) ─────────────
+  const WF_STORAGE_KEY = 'workflow_state_v1';
+  let wfState = { activeId: null, vars: {}, done: {} };
+  let wfLoaded = false;
+  let managedNavTabId = null;
+
+  async function loadWorkflowState() {
+    if (wfLoaded) return wfState;
+    try {
+      const res = await chrome.storage.local.get(WF_STORAGE_KEY);
+      const savedState = res?.[WF_STORAGE_KEY];
+      if (savedState && typeof savedState === 'object') {
+        wfState = {
+          activeId: typeof savedState.activeId === 'string' ? savedState.activeId : null,
+          vars: savedState.vars && typeof savedState.vars === 'object' ? savedState.vars : {},
+          done: savedState.done && typeof savedState.done === 'object' ? savedState.done : {},
+        };
+      }
+    } catch { /* ignore storage errors */ }
+    wfLoaded = true;
+    return wfState;
+  }
+
+  async function saveWorkflowState() {
+    try { await chrome.storage.local.set({ [WF_STORAGE_KEY]: wfState }); } catch { /* ignore */ }
+  }
+
+  async function navigateBrowser(url) {
+    if (typeof isAllowedWorkflowUrl === 'function' && !isAllowedWorkflowUrl(url)) {
+      showNotice('URL langkah tidak valid (wajib HTTPS).', 'warn');
+      return;
+    }
+    try {
+      if (managedNavTabId !== null && typeof chrome.tabs?.update === 'function') {
+        try {
+          const updated = await chrome.tabs.update(managedNavTabId, { url, active: true });
+          if (updated?.id) {
+            managedNavTabId = updated.id;
+            return;
+          }
+        } catch {
+          managedNavTabId = null;
+        }
+      }
+      const created = await chrome.tabs.create({ url, active: true });
+      if (created?.id) managedNavTabId = created.id;
+    } catch {
+      showNotice('Gagal membuka halaman di browser.', 'error');
+    }
+  }
+
+  async function copyToClipboard(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showNotice(`${label || 'Teks'} disalin ke clipboard.`, 'good');
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        showNotice(`${label || 'Teks'} disalin ke clipboard.`, 'good');
+        return true;
+      } catch {
+        showNotice('Gagal menyalin otomatis. Salin manual dari kotak kode.', 'warn');
+        return false;
+      }
+    }
+  }
+
+  function renderWorkflowPicker() {
+    if (typeof WORKFLOWS === 'undefined') return;
+    hide($('#wf-runner'));
+    show($('#wf-picker'));
+    $('#wf-list').innerHTML = WORKFLOWS.map(wf => {
+      const prog = workflowProgress(wf, wfState.done[wf.id] || {});
+      const progText = prog.done ? `${prog.done}/${prog.total} selesai (${prog.percent}%)` : `${prog.total} langkah`;
+      return `<button type="button" class="wf-pick-card" data-wf-id="${esc(wf.id)}">
+        <div class="wf-header-row">
+          <span class="wf-badge">${esc(wf.badge)}</span>
+          <span class="wf-duration">${esc(wf.duration)}</span>
+        </div>
+        <div class="wf-pick-title">${esc(wf.title)}</div>
+        <p class="wf-pick-desc">${esc(wf.summary)}</p>
+        <div class="wf-pick-foot">
+          <span class="${prog.done ? 'wf-pick-prog' : ''}">${esc(progText)}</span>
+          <span>Mulai →</span>
+        </div>
+      </button>`;
+    }).join('');
+  }
+
+  function renderStationUI() {
+    const box = $('#wf-station-box');
+    const dropzone = $('#wf-dropzone');
+    const activeWrap = $('#wf-station-active');
+    const clearBtn = $('#wf-zip-clear');
+    const wf = getWorkflowById(wfState.activeId);
+    if (!wf?.hasFileStation) {
+      hide(box);
+      return;
+    }
+    show(box);
+    if (!stationState) {
+      show(dropzone);
+      hide(activeWrap);
+      hide(clearBtn);
+      return;
+    }
+    hide(dropzone);
+    show(activeWrap);
+    show(clearBtn);
+    const { files, doneMap, activeIndex, fileName } = stationState;
+    const doneCount = files.filter(f => doneMap[f.id]).length;
+    const allDone = doneCount === files.length;
+    const current = files[activeIndex] || files[0];
+
+    const topCard = allDone
+      ? `<div class="fs-current all-done">
+          <div class="fs-meta"><span>${esc(fileName)}</span><strong>${doneCount}/${files.length} selesai</strong></div>
+          <p class="fs-name">Semua file backend sudah ditempel ✓</p>
+          <p class="fs-note">Lanjut ke langkah berikutnya: isi Properti Skrip &amp; jalankan fungsi setup awal.</p>
+        </div>`
+      : `<div class="fs-current">
+          <div class="fs-meta"><span>Berkas ${activeIndex + 1} dari ${files.length}</span><strong>${doneCount}/${files.length} selesai</strong></div>
+          <p class="fs-name">${esc(current.baseName)}</p>
+          <p class="fs-note">${esc(current.note)} (${current.lines} baris)</p>
+          <div class="fs-actions">
+            <button type="button" class="wf-btn-act wf-btn-copy" data-fs-action="copy-name">① Salin nama</button>
+            <button type="button" class="wf-btn-act wf-btn-open" data-fs-action="copy-content">② Salin isi</button>
+            <button type="button" class="wf-btn-act btn-step-done" data-fs-action="mark-done">③ Sudah ditempel, lanjut →</button>
+          </div>
+        </div>`;
+
+    const listHtml = files.map((f, idx) => {
+      const done = Boolean(doneMap[f.id]);
+      const cls = `fs-item${idx === activeIndex && !allDone ? ' is-active' : ''}${done ? ' is-done' : ''}`;
+      return `<button type="button" class="${cls}" data-fs-select="${idx}">
+        <span class="fs-item-name">${done ? '✓ ' : `${idx + 1}. `}${esc(f.baseName)}</span>
+        <span>${f.lines} brs</span>
+      </button>`;
+    }).join('');
+
+    activeWrap.innerHTML = `${topCard}<div class="fs-list">${listHtml}</div>`;
+  }
+
+  function renderWorkflowStages(wf) {
+    const rawVars = wfState.vars[wf.id] || {};
+    const derived = computeDerivedVars(rawVars);
+    const doneMap = wfState.done[wf.id] || {};
+    const prog = workflowProgress(wf, doneMap);
+
+    $('#wf-prog-text').textContent = `${prog.done} dari ${prog.total} langkah selesai`;
+    $('#wf-prog-pct').textContent = `${prog.percent}%`;
+    $('#wf-prog-fill').style.width = `${prog.percent}%`;
+
+    // Inline field validation hints (without rebuilding inputs so focus stays intact)
+    const gasMsg = $('#wf-msg-gasUrl');
+    if (gasMsg) {
+      if (!rawVars.gasUrl) {
+        gasMsg.textContent = '';
+        gasMsg.className = 'wf-field-msg';
+      } else if (derived.gasUrlValid) {
+        gasMsg.textContent = '✓ Format URL /exec valid.';
+        gasMsg.className = 'wf-field-msg ok';
+      } else {
+        gasMsg.textContent = derived.gasUrlError;
+        gasMsg.className = 'wf-field-msg err';
+      }
+    }
+    const cidMsg = $('#wf-msg-clientId');
+    if (cidMsg) {
+      cidMsg.textContent = derived.clientIdWarning || '';
+      cidMsg.className = derived.clientIdWarning ? 'wf-field-msg err' : 'wf-field-msg';
+    }
+
+    $('#wf-stages').innerHTML = wf.stages.map(stage => {
+      const stepsHtml = stage.steps.map(step => {
+        const checked = Boolean(doneMap[step.id]);
+        const title = fillTemplate(step.title, derived);
+        const desc = fillTemplate(step.desc, derived);
+        const tip = step.tip ? fillTemplate(step.tip, derived) : '';
+        const openUrl = step.openUrlTpl ? fillTemplate(step.openUrlTpl, derived) : (step.openUrl || '');
+        const openLabel = step.openLabel ? fillTemplate(step.openLabel, derived) : 'Buka di Browser ↗';
+        const copyText = step.copyTpl ? fillTemplate(step.copyTpl, derived) : '';
+        const copyLabel = step.copyLabel ? fillTemplate(step.copyLabel, derived) : 'Salin';
+        const disableOpen = Boolean(step.requiresValidGas && !derived.gasUrlValid) || (openUrl && !isAllowedWorkflowUrl(openUrl));
+
+        const bulletsHtml = Array.isArray(step.bullets) && step.bullets.length
+          ? `<ul class="wf-bullets">${step.bullets.map(b => `<li>${esc(fillTemplate(b, derived))}</li>`).join('')}</ul>`
+          : '';
+        const codeHtml = copyText ? `<pre class="wf-code">${esc(copyText)}</pre>` : '';
+        const actions = [];
+        if (openUrl || step.requiresValidGas) {
+          actions.push(`<button type="button" class="wf-btn-act wf-btn-open" data-wf-open="${esc(openUrl)}"${disableOpen ? ' disabled title="Isi URL /exec valid di Data Proyek dulu"' : ''}>${esc(openLabel)}</button>`);
+        }
+        if (copyText) {
+          actions.push(`<button type="button" class="wf-btn-act wf-btn-copy" data-wf-copy-step="${esc(step.id)}" data-wf-copy-label="${esc(copyLabel)}">${esc(copyLabel)}</button>`);
+        }
+
+        return `<article class="wf-step${checked ? ' is-done' : ''}" data-step-id="${esc(step.id)}">
+          <div class="wf-step-top">
+            <input type="checkbox" class="wf-step-check" id="chk-${esc(step.id)}" data-wf-check="${esc(step.id)}"${checked ? ' checked' : ''}>
+            <div class="wf-step-body">
+              <label class="wf-step-title" for="chk-${esc(step.id)}">${esc(title)}</label>
+              <p class="wf-step-desc">${esc(desc)}</p>
+              ${bulletsHtml}
+              ${codeHtml}
+              ${actions.length ? `<div class="wf-step-actions">${actions.join('')}</div>` : ''}
+              ${tip ? `<p class="wf-tip">${esc(tip)}</p>` : ''}
+            </div>
+          </div>
+        </article>`;
+      }).join('');
+
+      return `<div class="wf-stage">
+        <div class="wf-stage-head"><span class="wf-stage-code">${esc(stage.code)}</span><span>${esc(stage.title)}</span></div>
+        ${stepsHtml}
+      </div>`;
+    }).join('');
+  }
+
+  function renderWorkflowRunner(wfId) {
+    const wf = getWorkflowById(wfId);
+    if (!wf) {
+      wfState.activeId = null;
+      renderWorkflowPicker();
+      return;
+    }
+    wfState.activeId = wf.id;
+    hide($('#wf-picker'));
+    show($('#wf-runner'));
+    $('#wf-badge').textContent = wf.badge;
+    $('#wf-duration').textContent = wf.duration;
+    $('#wf-title').textContent = wf.title;
+    $('#wf-summary').textContent = wf.summary;
+
+    const rawVars = wfState.vars[wf.id] || {};
+    $('#wf-fields').innerHTML = (wf.fields || []).map(f => {
+      const val = rawVars[f.key] ?? (f.options?.[0]?.value || '');
+      if (f.type === 'select') {
+        const opts = (f.options || []).map(o => `<option value="${esc(o.value)}"${String(val) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+        return `<div class="wf-field">
+          <label for="wff-${esc(f.key)}">${esc(f.label)}</label>
+          <select id="wff-${esc(f.key)}" data-wf-field="${esc(f.key)}">${opts}</select>
+        </div>`;
+      }
+      return `<div class="wf-field">
+        <label for="wff-${esc(f.key)}">${esc(f.label)}</label>
+        <input id="wff-${esc(f.key)}" type="${esc(f.type || 'text')}" data-wf-field="${esc(f.key)}" value="${esc(val)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off">
+        ${f.key === 'gasUrl' || f.key === 'clientId' ? `<p id="wf-msg-${esc(f.key)}" class="wf-field-msg"></p>` : ''}
+      </div>`;
+    }).join('');
+
+    renderStationUI();
+    renderWorkflowStages(wf);
+  }
+
+  async function openWorkflowMode() {
+    if (!currentSession?.token) return;
+    await Promise.all([loadBasicWizardState(), loadWorkflowState()]);
+    only(workflowSection);
+    if (wfState.activeId && getWorkflowById(wfState.activeId)) {
+      renderWorkflowRunner(wfState.activeId);
+    } else {
+      renderWorkflowPicker();
+      await renderScene();
+    }
+  }
+
+  $('#wf-list')?.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-wf-id]');
+    if (!card) return;
+    wfState.activeId = card.dataset.wfId;
+    saveWorkflowState();
+    renderWorkflowRunner(wfState.activeId);
+  });
+
+  $('#wf-back')?.addEventListener('click', () => {
+    wfState.activeId = null;
+    saveWorkflowState();
+    renderWorkflowPicker();
+    renderScene();
+  });
+
+  $('#wf-reset')?.addEventListener('click', () => {
+    const wf = getWorkflowById(wfState.activeId);
+    if (!wf) return;
+    wfState.done[wf.id] = {};
+    saveWorkflowState();
+    renderWorkflowStages(wf);
+    showNotice('Progres centang workflow direset.', 'info');
+  });
+
+  const onFieldChange = (e) => {
+    const input = e.target.closest('[data-wf-field]');
+    const wf = getWorkflowById(wfState.activeId);
+    if (!input || !wf) return;
+    wfState.vars[wf.id] = wfState.vars[wf.id] || {};
+    wfState.vars[wf.id][input.dataset.wfField] = input.value;
+    saveWorkflowState();
+    renderWorkflowStages(wf);
+  };
+  $('#wf-fields')?.addEventListener('input', onFieldChange);
+  $('#wf-fields')?.addEventListener('change', onFieldChange);
+
+  $('#wf-stages')?.addEventListener('change', (e) => {
+    const chk = e.target.closest('[data-wf-check]');
+    const wf = getWorkflowById(wfState.activeId);
+    if (!chk || !wf) return;
+    wfState.done[wf.id] = wfState.done[wf.id] || {};
+    wfState.done[wf.id][chk.dataset.wfCheck] = chk.checked;
+    saveWorkflowState();
+    renderWorkflowStages(wf);
+  });
+
+  $('#wf-stages')?.addEventListener('click', (e) => {
+    const openBtn = e.target.closest('[data-wf-open]');
+    if (openBtn && !openBtn.disabled) {
+      navigateBrowser(openBtn.dataset.wfOpen);
+      return;
+    }
+    const copyBtn = e.target.closest('[data-wf-copy-step]');
+    if (copyBtn) {
+      const wf = getWorkflowById(wfState.activeId);
+      if (!wf) return;
+      const stepId = copyBtn.dataset.wfCopyStep;
+      let targetStep = null;
+      for (const st of wf.stages) {
+        const found = st.steps.find(s => s.id === stepId);
+        if (found) { targetStep = found; break; }
+      }
+      if (!targetStep?.copyTpl) return;
+      const derived = computeDerivedVars(wfState.vars[wf.id] || {});
+      copyToClipboard(fillTemplate(targetStep.copyTpl, derived), copyBtn.dataset.wfCopyLabel || 'Kode');
+    }
+  });
+
+  // Drop ZIP File Station handlers
+  async function handleZipFile(file) {
+    if (!file) return;
+    try {
+      const parsed = await parseProjectZip(await file.arrayBuffer());
+      stationState = {
+        fileName: file.name,
+        files: parsed.files,
+        doneMap: {},
+        activeIndex: 0,
+        frontendCount: parsed.frontendCount,
+        hasConfigJs: parsed.hasConfigJs,
+      };
+      renderStationUI();
+      showNotice(`File Station siap: ${parsed.files.length} file backend dimuat dari ${file.name}.`, 'good');
+    } catch (err) {
+      showNotice(err?.message || 'Gagal membaca file ZIP proyek.', 'error');
+    }
+  }
+
+  const dropzone = $('#wf-dropzone');
+  const zipInput = $('#wf-zip-input');
+  if (dropzone && zipInput) {
+    dropzone.addEventListener('click', () => zipInput.click());
+    dropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); zipInput.click(); }
+    });
+    zipInput.addEventListener('change', () => {
+      if (zipInput.files?.[0]) handleZipFile(zipInput.files[0]);
+      zipInput.value = '';
+    });
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag-over'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('drag-over');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleZipFile(file);
+    });
+  }
+
+  $('#wf-zip-clear')?.addEventListener('click', () => {
+    stationState = null;
+    renderStationUI();
+  });
+
+  $('#wf-station-active')?.addEventListener('click', (e) => {
+    if (!stationState) return;
+    const sel = e.target.closest('[data-fs-select]');
+    if (sel) {
+      stationState.activeIndex = Number(sel.dataset.fsSelect) || 0;
+      renderStationUI();
+      return;
+    }
+    const act = e.target.closest('[data-fs-action]');
+    if (!act) return;
+    const cur = stationState.files[stationState.activeIndex];
+    if (!cur) return;
+    if (act.dataset.fsAction === 'copy-name') {
+      copyToClipboard(cur.copyName, `Nama "${cur.copyName}"`);
+    } else if (act.dataset.fsAction === 'copy-content') {
+      copyToClipboard(cur.content, `Isi ${cur.baseName}`);
+    } else if (act.dataset.fsAction === 'mark-done') {
+      stationState.doneMap[cur.id] = true;
+      const nextIdx = nextPendingFileIndex(stationState.files, stationState.doneMap, stationState.activeIndex + 1);
+      if (nextIdx >= 0) stationState.activeIndex = nextIdx;
+      renderStationUI();
+    }
   });
 
   // ── Logout ────────────────────────────────────────────────────────────────
@@ -591,6 +1610,7 @@
     try { await revokeSession(); } catch { /* best effort */ }
     currentSession = null;
     catalogItems = [];
+    stationState = null;
     hide($('#logout-btn'));
     only(loginSection);
     showNotice('Sesi berakhir.', 'info');
