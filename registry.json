@@ -4,11 +4,11 @@
       "id": "appscript",
       "label": "Google Apps Script Skills",
       "short": "Apps Script",
-      "description": "Web app, website dan aplikasi di atas Google Sheets dan Apps Script: gratis, cepat jadi, cocok untuk sistem sekolah, toko dan internal.",
+      "description": "Web app, website dan aplikasi Google Apps Script: bisa murni di Google Sheets, atau Hybrid Stack (kombinasi Frontend GitHub/Cloudflare Pages/Next.js + Backend GAS REST API + Database Supabase/Firebase/Turso/Neon) tetap gratis.",
       "fit": [
-        "Data cukup di Google Sheets",
-        "Gratis, tanpa server dan hosting",
-        "Cepat jadi: sekolah, toko, sistem internal"
+        "Data di Google Sheets atau Hybrid DB (Supabase, Firebase, Turso, Neon)",
+        "Gratis $0 free-tier, cepat jadi untuk sekolah, toko, sistem internal",
+        "Bisa bebas iframe / PWA dengan frontend terpisah (GitHub/Cloudflare Pages)"
       ],
       "author": "Askiya · Santriverse",
       "color": "teal",

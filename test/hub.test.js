@@ -264,3 +264,64 @@ test('the real design catalogs parse with https links, build notes, and ids uniq
     assert.equal(merged.styles.length, total, 'ids are unique across both repos');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('hybrid stack routing: Indonesian query finds apps-script-hybrid-stack and builder flow exposes it in phase 3 & 4', () => {
+  const fx = fixture();
+  try {
+    write(
+      path.join(fx.cache, 'appscript', 'skills', 'apps-script-hybrid-stack', 'SKILL.md'),
+      skillMd(
+        'apps-script-hybrid-stack',
+        'Design and build 3-layer hybrid architectures for Google Apps Script combining Frontend (Cloudflare Pages, GitHub Pages, Next.js), Backend (GAS REST API, Worker proxy), and Database (Supabase, Firebase Firestore, Turso, Neon).'
+      )
+    );
+    const reply = serve(fx, [
+      { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'Antigravity' } } },
+      call(2, 'hub_cari', { tugas: 'kombinasi frontend cloudflare pages backend apps script database supabase', project_path: fx.project }),
+      call(3, 'hub_mulai_proyek', { tugas: 'aplikasi sekolah hybrid supabase dan cloudflare pages', jenis: 'appscript' }),
+    ]);
+    assert.match(text(reply(2)), /^1\. apps-script-hybrid-stack \[Apps Script\]/m);
+    const flow = text(reply(3));
+    assert.match(flow, /3\. Arsitektur & tugas[\s\S]*apps-script-hybrid-stack/);
+    assert.match(flow, /4\. Build per tugas[\s\S]*apps-script-hybrid-stack/);
+  } finally { fs.rmSync(fx.root, { recursive: true, force: true }); }
+});
+
+test('tier-1 Apps Script skills: Indonesian queries route directly to billing, thermal, qr/attendance, and uploads', () => {
+  const fx = fixture();
+  try {
+    write(path.join(fx.cache, 'appscript', 'skills', 'apps-script-payments-billing', 'SKILL.md'), skillMd('apps-script-payments-billing', 'Build billing, tuition SPP, GrupBayar receipts, and Midtrans/Xendit/QRIS payment gateway workflows.'));
+    write(path.join(fx.cache, 'appscript', 'skills', 'apps-script-thermal-printing', 'SKILL.md'), skillMd('apps-script-thermal-printing', 'Build 58mm and 80mm thermal receipt and shipping label printing via Web Bluetooth ESC/POS and RawBT.'));
+    write(path.join(fx.cache, 'appscript', 'skills', 'apps-script-qr-barcode-attendance', 'SKILL.md'), skillMd('apps-script-qr-barcode-attendance', 'Build mobile camera QR and barcode scanning, GPS geofenced anti-fraud attendance, and QR ID cards.'));
+    write(path.join(fx.cache, 'appscript', 'skills', 'apps-script-file-uploads-drive', 'SKILL.md'), skillMd('apps-script-file-uploads-drive', 'Build compressed browser photo uploads, private structured Google Drive storage, broken img fixes, and R2 offload.'));
+    const reply = serve(fx, [
+      { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'Antigravity' } } },
+      call(2, 'hub_cari', { tugas: 'buat tagihan spp dan pembayaran qris midtrans', project_path: fx.project }),
+      call(3, 'hub_cari', { tugas: 'cetak struk kasir printer thermal bluetooth 58mm', project_path: fx.project }),
+      call(4, 'hub_cari', { tugas: 'absensi santri pakai scan kamera qr dan gps', project_path: fx.project }),
+      call(5, 'hub_cari', { tugas: 'unggah foto bukti transfer kompres gambar ke google drive', project_path: fx.project }),
+    ]);
+    assert.match(text(reply(2)), /^1\. apps-script-payments-billing \[Apps Script\]/m);
+    assert.match(text(reply(3)), /^1\. apps-script-thermal-printing \[Apps Script\]/m);
+    assert.match(text(reply(4)), /^1\. apps-script-qr-barcode-attendance \[Apps Script\]/m);
+    assert.match(text(reply(5)), /^1\. apps-script-file-uploads-drive \[Apps Script\]/m);
+  } finally { fs.rmSync(fx.root, { recursive: true, force: true }); }
+});
+
+test('tier-2 Apps Script skills: Indonesian queries route directly to migration/backup, crm/broadcast, and analytics/reporting', () => {
+  const fx = fixture();
+  try {
+    write(path.join(fx.cache, 'appscript', 'skills', 'apps-script-data-migration-backup', 'SKILL.md'), skillMd('apps-script-data-migration-backup', 'Build safe Spreadsheet migration with dry-run and delta-sync, scheduled Drive backups, and safe CSV/Excel import-export.'));
+    write(path.join(fx.cache, 'appscript', 'skills', 'apps-script-crm-broadcast', 'SKILL.md'), skillMd('apps-script-crm-broadcast', 'Build multi-source CRM contact management, Fonnte WA validate, and anti-ban batched WhatsApp broadcast with Opt-Out.'));
+    write(path.join(fx.cache, 'appscript', 'skills', 'apps-script-analytics-reporting', 'SKILL.md'), skillMd('apps-script-analytics-reporting', 'Build fast KPI analytics dashboards with pre-computed summaries, responsive Chart.js, and Excel/PDF report exports.'));
+    const reply = serve(fx, [
+      { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'Antigravity' } } },
+      call(2, 'hub_cari', { tugas: 'migrasi spreadsheet lama ke baru dan backup otomatis ke drive', project_path: fx.project }),
+      call(3, 'hub_cari', { tugas: 'crm kontak dan broadcast blast wa fonnte anti banned', project_path: fx.project }),
+      call(4, 'hub_cari', { tugas: 'dashboard grafik kpi rekap keuangan dan export excel', project_path: fx.project }),
+    ]);
+    assert.match(text(reply(2)), /^1\. apps-script-data-migration-backup \[Apps Script\]/m);
+    assert.match(text(reply(3)), /^1\. apps-script-crm-broadcast \[Apps Script\]/m);
+    assert.match(text(reply(4)), /^1\. apps-script-analytics-reporting \[Apps Script\]/m);
+  } finally { fs.rmSync(fx.root, { recursive: true, force: true }); }
+});
