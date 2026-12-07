@@ -40,6 +40,19 @@ Setelah login Premium dan persetujuan, panel membuka alur bangun aplikasi: satu 
 - Progres tersimpan di `chrome.storage.local`; progres versi bernomor (0–8) dilanjutkan di scene yang setara.
 - `prefers-reduced-motion` mematikan semua gerakan.
 
+## Gerbang lanjutan (pintu rahasia)
+
+Dibuka dari scene terakhir ("Ada pintu rahasia di sini") atau dari scene pertama ("Sudah punya aplikasi?"). Member memberi URL /exec, Kode.gs, dan Index.html, lalu memilih gerbang.
+
+- **HP**: membuat Jembatan.gs dan paket PWA untuk Cloudflare (disarankan), Vercel, Netlify, atau GitHub Pages, tanpa AI. Hanya fungsi yang dipanggil Index.html yang dibuka.
+- **Supabase**: AI menulis satu file Database.gs. Ekstensi memeriksanya, lalu menggabungkannya ke Kode.gs di proyek Apps Script yang sama. Kunci rahasia Supabase tidak dipakai.
+- **Firebase**: layar lain menyegarkan diri saat data berubah. Realtime Database hanya menyimpan nomor versi, bukan data aplikasi. Butuh Gerbang HP atau Cloudflare.
+- **Cloudflare**: ZIP ditarik ke Cloudflare Pages. `_worker.js` menyembunyikan `/exec` dan menyimpan jawaban baca untuk umum selama 60 detik.
+
+Member juga bisa memilih paket atau merakit sendiri (Frontend, Database, layar langsung) di scene **Mau dibangun dengan cara apa?**, lalu melihat skalabilitasnya. Pilihan dan angka kuotanya ada di `stack-kit.js`. Rakitan itu masuk ke prompt PRD, Stitch, dan build. Setelah dua file jadi, `pathOf()` menyusun jalur pemasangannya, dan `composeKode()` membuat satu Kode.gs berisi semua penghubung. Rancangannya: `docs/superpowers/specs/2026-12-07-rakit-stack-design.md`.
+
+Scene dan pembaca aplikasi ada di `app-upgrade.js`, tampilannya di `upgrade-panel.js`, SQL dan kode Supabase di `supabase-kit.js`, sisanya (Firebase, Cloudflare, kontrak hybrid) di `hybrid-kit.js`. Koleksi aplikasi tersimpan di `chrome.storage.local` (`apps_v1`).
+
 ## Tab platform (Gemini · ChatGPT · Claude)
 
 Katalog dibagi tiga tab. Admin memilih platform tiap paket di `santriverse.my.id/admin/skills` (kolom `platforms` dari `/api/skills/catalog`); paket hanya muncul di tab yang dicentang. Server lama tanpa `platforms` → skill tampil di Gemini + ChatGPT, Gem hanya di Gemini (`platformsOf()` di `catalog.js`).
@@ -97,7 +110,7 @@ Fallback manual: **Download ZIP ChatGPT** → chatgpt.com/plugins → Add → Up
 Dari root repository:
 
 ```bash
-node --test test/extension.test.js test/extension-security.test.js test/extension-member-flow.test.js test/extension-layout.test.js test/extension-gemini-install.test.js test/extension-chatgpt-install.test.js test/extension-platforms.test.js test/extension-claude-install.test.js test/extension-store-package.test.js test/extension-workflows.test.js
+node --test test/extension.test.js test/extension-security.test.js test/extension-member-flow.test.js test/extension-layout.test.js test/extension-gemini-install.test.js test/extension-chatgpt-install.test.js test/extension-platforms.test.js test/extension-claude-install.test.js test/extension-store-package.test.js test/extension-workflows.test.js test/extension-upgrade.test.js
 ```
 
 Tidak ada runtime package tambahan, secret, atau konfigurasi repository. Load unpacked tidak butuh build step.

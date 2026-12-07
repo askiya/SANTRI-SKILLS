@@ -99,9 +99,9 @@ async function assistInstall(skill) {
 }
 
 /** Wait until Gemini lists the skill (member pressed Create). */
-async function waitUntilListed(tabId, name, { timeoutMs = 5 * 60 * 1000, onTick } = {}) {
+async function waitUntilListed(tabId, name, { timeoutMs = 5 * 60 * 1000, onTick, stopped } = {}) {
   const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
+  while (Date.now() < end && !stopped?.()) {
     try {
       const state = await chrome.tabs.sendMessage(tabId, { type: 'skills:detect', names: [name] });
       onTick?.(state);

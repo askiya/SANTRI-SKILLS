@@ -2,6 +2,8 @@
 // Urutan scene = urutan BASIC_SCENES. Default AI hemat limit: Gemini -> Gemini -> Claude.
 'use strict';
 
+if (typeof module !== 'undefined') require('./stack-kit.js');
+
 const BASIC_AI_TARGETS = {
   gemini: { id: 'gemini', label: 'Gemini', url: 'https://gemini.google.com/app', host: 'gemini.google.com', hint: 'Hemat limit & Canvas' },
   chatgpt: { id: 'chatgpt', label: 'ChatGPT', url: 'https://chatgpt.com/', host: 'chatgpt.com', hint: 'Plugins @Skill' },
@@ -48,6 +50,10 @@ const IDEA_PRESETS = [
 const BASIC_SCENES = [
   { id: 'prd-skill', art: 'skill', stage: 'prd', skill: 'archon', bypass: 'archonBypassInstall', title: 'Pasang skill PRD dulu', text: 'ARCHON menyusun rencana fitur (PRD) aplikasimu, supaya AI tidak mengarang saat menulis kode.' },
   { id: 'idea', art: 'idea', title: 'Mau bikin aplikasi apa?', text: 'Tulis singkat saja. Nanti ARCHON yang menanyakan detailnya.' },
+  { id: 'method', art: 'gates', nav: false, title: 'Mau dibangun dengan cara apa?', text: 'Baru pertama kali? Pilih Dasar. Nanti tetap bisa naik level.' },
+  { id: 'pack', art: 'gates', nav: false, when: (st) => st.methodBy === 'pack', title: 'Pilih paketnya', text: 'Semuanya bisa dimulai dengan paket gratis.' },
+  { id: 'rakit', art: 'stack', when: (st) => st.methodBy === 'rakit', title: 'Rakit aplikasimu', text: 'Frontend itu tampilannya, backend itu otaknya, database itu tempat datanya.' },
+  { id: 'skala', art: 'stack', when: (st) => st.method !== 'dasar', next: 'Pakai ini', title: 'Seberapa kuat?', text: 'Angka ini untuk paket gratis. Kuotanya bisa berubah sewaktu-waktu.' },
   { id: 'prd-chat', art: 'chat', stage: 'prd', done: 'prdSent', title: 'Panggil ARCHON di {ai}', text: 'Prompt dari idemu ditulis otomatis. Kamu tinggal klik Kirim.' },
   { id: 'prd-save', art: 'paste', stage: 'prd', title: 'Tempel PRD-nya di sini', text: 'Jawab pertanyaan ARCHON di {ai} sampai PRD jadi, lalu salin hasilnya ke kotak ini.' },
   { id: 'pin', art: 'pins', done: 'pinOpened', next: 'Gambar sudah disimpan', title: 'Cari contoh tampilan', text: 'Simpan 1–3 gambar desain yang kamu suka dari Pinterest ke komputer.' },
@@ -55,7 +61,7 @@ const BASIC_SCENES = [
   { id: 'design', art: 'design', stage: 'stitch', done: 'stitch1Sent', title: 'Ubah gambar jadi panduan desain', text: 'Setelah {ai} terbuka, lampirkan gambar Pinterest, lalu klik Kirim.' },
   { id: 'design-save', art: 'paste', stage: 'stitch', title: 'Tempel DESIGN.md di sini', text: 'Pastikan gambar Pinterest ikut terkirim. Setelah {ai} selesai, salin DESIGN.md ke kotak ini.' },
   { id: 'prompt', art: 'chat', stage: 'stitch', done: 'stitch2Sent', title: 'Minta prompt untuk Google Stitch', text: 'PRD kamu ikut disisipkan otomatis. Kamu tinggal klik Kirim di {ai}.' },
-  { id: 'prompt-save', art: 'paste', stage: 'stitch', title: 'Tempel prompt Stitch di sini', text: 'Salin prompt bahasa Inggris yang dibuat {ai} ke kotak ini.' },
+  { id: 'prompt-save', art: 'paste', stage: 'stitch', title: 'Tempel prompt Stitch di sini', text: 'Klik ikon salin di kotak prompt dari {ai}, lalu tempel di sini. Satu prompt ini berisi semua layar.' },
   { id: 'stitch', art: 'screens', done: 'stitchOpened', next: 'Frame sudah diunduh', title: 'Buat desainnya di Google Stitch', text: 'Buat proyek baru, lampirkan gambar Pinterest, tempel dua teks ini, klik Generate, lalu unduh Frame-nya.' },
   { id: 'build-skill', art: 'skill', stage: 'build', skill: 'santriman', bypass: 'buildBypassInstall', title: 'Pasang skill pembuat kode', text: 'Santriman menulis Kode.gs dan Index.html untuk aplikasimu.' },
   { id: 'build', art: 'code', stage: 'build', done: 'buildSent', title: 'Mulai bangun aplikasinya', text: 'PRD dan desainmu sudah disusun jadi satu prompt. Lampirkan Frame Stitch di {ai}, lalu klik Kirim.' },
@@ -77,10 +83,11 @@ function sceneById(id) {
   return BASIC_SCENES.find(s => s.id === id) || BASIC_SCENES[0];
 }
 
-/** Scene sebelum (-1) / sesudah (1); berhenti di ujung. */
-function neighborScene(id, dir) {
-  const i = BASIC_SCENES.indexOf(sceneById(id)) + dir;
-  return BASIC_SCENES[Math.max(0, Math.min(BASIC_SCENES.length - 1, i))].id;
+/** Scene sebelum (-1) / sesudah (1); berhenti di ujung. Scene dengan `when` hanya dilalui bila cocok dengan `state`. */
+function neighborScene(id, dir, state = defaultBasicState()) {
+  const here = sceneById(id);
+  const line = BASIC_SCENES.filter(s => s === here || !s.when || s.when(state));
+  return line[Math.max(0, Math.min(line.length - 1, line.indexOf(here) + dir))].id;
 }
 
 /** Pesan bila scene belum boleh dilewati, '' bila boleh. Hanya hasil yang dipakai scene lain yang wajib. */
@@ -114,6 +121,9 @@ function defaultBasicState() {
   return {
     scene: 'prd-skill',
     appIdea: '',
+    method: 'dasar',
+    methodBy: '', // 'pack' atau 'rakit': cara memilihnya
+    appId: '',
     pinterestQuery: '',
     ai: { prd: 'gemini', stitch: 'gemini', build: 'claude' },
     archonBypassInstall: false,
@@ -127,6 +137,7 @@ function defaultBasicState() {
     stitchMasterPrompt: '',
     stitchOpened: false,
     buildBypassInstall: false,
+    hybridBypassInstall: false,
     buildSent: false,
     kodeAccDone: false,
     indexAccDone: false,
@@ -147,6 +158,9 @@ function normalizeBasicState(raw) {
   return {
     scene,
     appIdea: String(raw.appIdea || ''),
+    method: parseStack(raw.method) ? stackId(parseStack(raw.method)) : 'dasar',
+    methodBy: ['pack', 'rakit'].includes(raw.methodBy) ? raw.methodBy : '',
+    appId: String(raw.appId || ''),
     pinterestQuery: String(raw.pinterestQuery || ''),
     ai: {
       prd: pickAi(aiRaw.prd, 'gemini'),
@@ -164,6 +178,7 @@ function normalizeBasicState(raw) {
     stitchMasterPrompt: String(raw.stitchMasterPrompt || ''),
     stitchOpened: Boolean(raw.stitchOpened),
     buildBypassInstall: Boolean(raw.buildBypassInstall),
+    hybridBypassInstall: Boolean(raw.hybridBypassInstall),
     buildSent: Boolean(raw.buildSent),
     kodeAccDone: Boolean(raw.kodeAccDone),
     indexAccDone: Boolean(raw.indexAccDone),
@@ -220,7 +235,7 @@ function buildGate2PrdPrompt(state) {
   const call = aiSkillCallPrefix('archon', st.ai.prd);
   return [
     call,
-    `Saya ingin membuat aplikasi Google Apps Script + Google Sheets: "${idea}".`,
+    st.method === 'dasar' ? `Saya ingin membuat aplikasi Google Apps Script + Google Sheets: "${idea}".` : `Saya ingin membuat aplikasi: "${idea}".\n${methodBrief(st.method).prd}`,
     'Mulai Fase 1 (Pilih Scope) dengan 5–7 pertanyaan pilihan ganda A–D plus rekomendasi terbaik.',
     'Target akhirnya web app GAS 3 file (Kode.gs, Index.html, GUIDE.md) yang sederhana dan siap dipakai.',
   ].filter(Boolean).join('\n');
@@ -234,26 +249,36 @@ function buildGate3DesignPrompt(state) {
     call,
     `Ini gambar referensi UI dari Pinterest untuk aplikasi "${idea}".`,
     'Jalankan Balasan 1/2: analisis visual dari gambar ini dan buatkan DESIGN.md lengkap (token warna hex, font, radius, bayangan, komponen, dan Style DNA).',
-    'Setelah DESIGN.md selesai, saya akan ketik "lanjut" sambil menyertakan PRD ARCHON untuk membuat Stitch Prompt Pack.',
+    'Setelah DESIGN.md selesai, saya akan ketik "lanjut" sambil menyertakan PRD ARCHON untuk membuat satu Prompt Stitch berisi semua layar.',
   ].filter(Boolean).join('\n');
 }
+
+// Ditulis lengkap supaya skill versi lama (prompt per layar) pun menghasilkan satu prompt.
+const ONE_STITCH_PROMPT = [
+  'Buatkan Balasan 2/2 sebagai SATU prompt Google Stitch untuk SEMUA layar, supaya saya cukup salin sekali dan tempel sekali.',
+  '- Tulis di chat dalam tepat satu blok kode. Jangan buat blok atau prompt per layar, master prompt terpisah, tabel peta layar, atau tutorial.',
+  '- Isi blok: gaya dari DESIGN.md (sekali saja), lalu daftar layar bernomor, lalu aturan. Buka dengan perintah agar Stitch membuat semua layar itu sekaligus sebagai layar terpisah di proyek yang sama.',
+  '- Target 4–6 layar, maksimal 8. Modal, form, dan kwitansi masuk ke layar induknya. Semua fitur MVP harus punya tempat.',
+  '- Total maksimal sekitar 5.000 karakter. Instruksi bahasa Inggris, teks UI Bahasa Indonesia.',
+].join('\n');
+
+// Stitch kadang melewatkan layar bila daftarnya panjang.
+const STITCH_CONTINUE_PROMPT = 'Generate the remaining screens from my list that are not in this project yet, in the same style as the existing screens.';
 
 function buildGate3StitchPackPrompt(state) {
   const st = normalizeBasicState(state);
   const prd = trimBlock(st.prdText, 9000);
-  if (!prd) {
-    return [
-      'lanjut',
-      'Buatkan Balasan 2/2: Stitch Prompt Pack (Peta Layar, Master Prompt bahasa Inggris dengan teks UI Bahasa Indonesia, Prompt per layar, dan Prompt perbaikan cepat) berdasarkan DESIGN.md di atas.',
-    ].join('\n\n');
-  }
+  const extra = st.method === 'dasar' ? '' : methodBrief(st.method).design;
+  if (!prd) return ['lanjut', ONE_STITCH_PROMPT, extra].filter(Boolean).join('\n\n');
   return [
     'lanjut',
-    'Berikut PRD ARCHON sebagai sumber kebenaran fitur, menu, dan flow aplikasi. Buatkan Balasan 2/2: Stitch Prompt Pack (Master Prompt bahasa Inggris + Prompt per layar + teks UI Bahasa Indonesia + tutorial Google Stitch):',
+    'Berikut PRD ARCHON sebagai sumber kebenaran fitur, menu, dan flow aplikasi.',
     '--- MULAI PRD ARCHON ---',
     prd,
     '--- AKHIR PRD ARCHON ---',
-  ].join('\n\n');
+    ONE_STITCH_PROMPT,
+    extra,
+  ].filter(Boolean).join('\n\n');
 }
 
 function buildGate5ClaudePrompt(state) {
@@ -264,7 +289,7 @@ function buildGate5ClaudePrompt(state) {
   const design = trimBlock(st.designMd, 4500);
   const parts = [
     call,
-    `MODE: BUILD — Bangun web app Google Apps Script + Google Sheets untuk "${idea}" dalam tepat 3 file (Kode.gs → tunggu ACC KODE.GS → Index.html → tunggu ACC INDEX.HTML → GUIDE.md).`,
+    `MODE: BUILD — Bangun ${st.method === 'dasar' ? 'web app Google Apps Script + Google Sheets' : 'aplikasi hybrid'} untuk "${idea}" dalam tepat 3 file (Kode.gs → tunggu ACC KODE.GS → Index.html → tunggu ACC INDEX.HTML → GUIDE.md).`,
     'Saya juga melampirkan hasil download frame/screenshot dari Google Stitch di chat ini sebagai acuan visual tampilan.',
   ];
   if (design) {
@@ -283,6 +308,7 @@ function buildGate5ClaudePrompt(state) {
       '--- AKHIR PRD ARCHON ---'
     );
   }
+  if (st.method !== 'dasar') parts.push(methodBrief(st.method).build);
   parts.push('Mulai dari file pertama: Kode.gs utuh, lalu berhenti di gerbang ACC KODE.GS.');
   return parts.join('\n\n');
 }
@@ -356,6 +382,7 @@ if (typeof module !== 'undefined') {
     buildGate2PrdPrompt,
     buildGate3DesignPrompt,
     buildGate3StitchPackPrompt,
+    STITCH_CONTINUE_PROMPT,
     buildGate5ClaudePrompt,
     cleanCodeFence,
     inspectSantrimanFiles,

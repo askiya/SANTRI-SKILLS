@@ -118,7 +118,7 @@ test('menu labels match ChatGPT as of 31 Oct 2026 and the older Indonesian UI', 
 test('side panel updates an installed ChatGPT plugin in place instead of downloading', () => {
   const code = read('sidepanel.js');
   const handler = code.slice(code.indexOf("if (action === 'install-chatgpt')"), code.indexOf("if (action === 'open')"));
-  assert.match(handler, /installItem\(item, 'chatgpt', \{ updateOf: known\.pluginId \}\)/);
+  assert.match(handler, /requestInstall\(item, 'chatgpt', \{ updateOf: known\.pluginId \}\)/);
   assert.doesNotMatch(handler, /downloadItem\(/);
   const install = code.slice(code.indexOf('async function installItem'));
   assert.match(install, /assistChatGptUpdate\(plugin, updateOf, item\.version\)/);

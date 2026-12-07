@@ -88,9 +88,9 @@ async function assistChatGptUpdate(plugin, pluginId, version) {
  * after an upload, so it is reloaded now and then while no dialog is open.
  * Resolves true, or false on timeout.
  */
-async function waitUntilChatGptVersion(tabId, pluginId, version, { timeoutMs = 3 * 60 * 1000, reloadEvery = 5 } = {}) {
+async function waitUntilChatGptVersion(tabId, pluginId, version, { timeoutMs = 3 * 60 * 1000, reloadEvery = 5, stopped } = {}) {
   const end = Date.now() + timeoutMs;
-  for (let round = 1; Date.now() < end; round++) {
+  for (let round = 1; Date.now() < end && !stopped?.(); round++) {
     try {
       const state = await chrome.tabs.sendMessage(tabId, { type: 'chatgpt:state' });
       if (state?.pluginId === pluginId && state.version === version) return true;
@@ -107,11 +107,11 @@ async function waitUntilChatGptVersion(tabId, pluginId, version, { timeoutMs = 3
  * first presses "Add plugin" and the plugin page whose title matches counts.
  * Resolves with the pluginId, or null on timeout.
  */
-async function waitUntilChatGptInstalled(tabId, pluginId, { title = '', timeoutMs = 5 * 60 * 1000 } = {}) {
+async function waitUntilChatGptInstalled(tabId, pluginId, { title = '', timeoutMs = 5 * 60 * 1000, stopped } = {}) {
   const want = String(title).trim().toLowerCase();
   const end = Date.now() + timeoutMs;
   let known = null; // plugins already in the Installed row before the member pressed "Add plugin"
-  while (Date.now() < end) {
+  while (Date.now() < end && !stopped?.()) {
     try {
       const state = await chrome.tabs.sendMessage(tabId, { type: 'chatgpt:state', follow: !pluginId });
       const matches = pluginId ? state?.pluginId === pluginId

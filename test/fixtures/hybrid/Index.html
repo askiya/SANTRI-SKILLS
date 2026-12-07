@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><title>Antrean</title></head>
+<body>
+<h1>Antrean</h1><p id="layanan"></p><ol id="daftar"></ol>
+<script>
+  function panggil(aksi, data) {
+    return new Promise(function (ok, gagal) {
+      google.script.run.withSuccessHandler(ok).withFailureHandler(gagal).apiRequest(aksi, data || {}, localStorage.token);
+    });
+  }
+  function muat() {
+    return panggil('antrean.list').then(function (r) { document.getElementById('daftar').innerHTML = (r.data || []).map(function (a) { return '<li>' + a.nama + ' ' + a.hp; }).join(''); });
+  }
+  panggil('layanan.list').then(function (r) { document.getElementById('layanan').textContent = r.data[0].nama; });
+  panggil('auth.login', { pin: '1234' }).then(function (r) { localStorage.token = r.token; return muat(); });
+  window.SANTRI_SIMPAN = ["layanan.list"];
+  window.SANTRI_LIVE = {
+    ubah: ["antrean.ambil"],
+    segarkan: function () { if (localStorage.token) muat(); }
+  };
+</script>
+</body></html>

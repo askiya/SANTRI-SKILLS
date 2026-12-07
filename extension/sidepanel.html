@@ -120,6 +120,7 @@
       <p id="install-hint" class="install-hint hidden"></p>
       <button id="install-continue-flow" class="btn btn-primary hidden">Lanjut bangun aplikasi</button>
       <button id="install-manual" class="btn btn-secondary hidden">Pasang manual</button>
+      <button id="install-retry" type="button" class="scene-quiet hidden">Ulangi pemasangan</button>
     </section>
 
     <section id="tutorial" class="panel hidden" aria-labelledby="tutorial-title">
@@ -136,6 +137,16 @@
 
   <nav id="scene-nav" class="scene-nav hidden" aria-label="Pindah scene"><button type="button" id="scene-back">Kembali</button><button type="button" id="scene-next">Lanjut</button></nav>
 
+  <dialog id="pending-install" class="pending" aria-labelledby="pending-title">
+    <form method="dialog">
+      <h2 id="pending-title"></h2>
+      <p id="pending-text"></p>
+      <button id="pending-resume" class="bw-btn-main" value="resume"></button>
+      <button id="pending-ignore" class="bw-btn-sub" value="ignore"></button>
+      <button class="scene-quiet" value="">Batal</button>
+    </form>
+  </dialog>
+
   <footer><span>Santriverse</span><div class="footer-links"><button id="bw-reset" class="link-btn hidden">Mulai ulang</button><button id="footer-catalog-btn" class="link-btn hidden">Semua Skills</button><button id="logout-btn" class="link-btn hidden">Keluar</button></div></footer>
 
   <script src="auth.js"></script>
@@ -149,8 +160,14 @@
   <script src="claude-adapter.js"></script>
   <script src="workflows.js"></script>
   <script src="file-station.js"></script>
+  <script src="stack-kit.js"></script>
   <script src="basic-wizard.js"></script>
   <script src="scene-art.js"></script>
+  <script src="qr.js"></script>
+  <script src="supabase-kit.js"></script>
+  <script src="app-upgrade.js"></script>
+  <script src="hybrid-kit.js"></script>
+  <script src="upgrade-panel.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

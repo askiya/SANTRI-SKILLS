@@ -169,6 +169,11 @@ test('scenes start with the PRD skill, move one at a time and only block on miss
   assert.equal(neighborScene('prd-skill', -1), 'prd-skill');
   assert.equal(neighborScene('prd-skill', 1), 'idea');
   assert.equal(neighborScene('done', 1), 'done');
+  assert.equal(neighborScene('method', 1), 'prd-chat');
+  assert.equal(neighborScene('prd-chat', -1, { method: 'cloudflare.sheets', methodBy: 'rakit' }), 'skala');
+  assert.equal(neighborScene('skala', -1, { method: 'cloudflare.sheets', methodBy: 'rakit' }), 'rakit');
+  assert.equal(neighborScene('skala', -1, { method: 'cloudflare.sheets', methodBy: 'pack' }), 'pack');
+  assert.equal(neighborScene('rakit', -1, { method: 'cloudflare.sheets', methodBy: 'rakit' }), 'method');
 
   const empty = normalizeBasicState({});
   assert.deepEqual(BASIC_SCENES.filter(s => sceneNeed(empty, s.id)).map(s => s.id), ['idea', 'prd-save', 'design-save', 'files', 'url']);
@@ -216,6 +221,11 @@ test('Alur dasar defaults to token-saving Gemini -> Gemini -> Claude and builds 
   const p3b = basicWizard.buildGate3StitchPackPrompt(state);
   assert.match(p3b, /lanjut/);
   assert.match(p3b, /PRD SPP Pesantren/);
+  // One prompt for all screens, even without a PRD.
+  for (const p of [p3b, basicWizard.buildGate3StitchPackPrompt({})]) {
+    assert.match(p, /SATU prompt Google Stitch untuk SEMUA layar/);
+    assert.match(p, /tepat satu blok kode/);
+  }
 
   const p5 = basicWizard.buildGate5ClaudePrompt(state);
   assert.match(p5, /santriman-gas-builder-artifacts/);
@@ -346,7 +356,7 @@ test('sidepanel scripts execute in shared browser global scope with zero Referen
   type('kodeGs', 'function doGet() {}');
   type('indexHtml', '<!doctype html>');
   type('gasExecUrl', 'https://script.google.com/macros/s/AKfy123/exec');
-  for (const sc of basicWizard.BASIC_SCENES.slice(2)) {
+  for (const sc of basicWizard.BASIC_SCENES.slice(2).filter(x => !x.when)) {
     await click('#scene-next');
     assert.match(stage(), new RegExp(`data-scene="${sc.id}"`), `${sc.id} did not render`);
   }

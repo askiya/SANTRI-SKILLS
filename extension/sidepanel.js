@@ -43,6 +43,7 @@
     }
   };
   let flowScene = null; // scene yang sedang memasang skill; null bila pasang dari katalog
+  let resumeScene = null; // scene asal saat member menengok pemasangan skill lain
   let stationState = null;
 
   function showNotice(msg, level) {
@@ -195,7 +196,7 @@
         only(catalogSection);
       } else {
         await loadBasicWizardState();
-        await goScene(bwState.scene);
+        await goScene(sceneNow().id);
       }
       refreshDetection();
     } catch (err) {
@@ -242,7 +243,7 @@
     }
     if (changed) {
       await renderCatalog();
-      if (!workflowSection.classList.contains('hidden') && sceneById(bwState.scene).skill) await renderScene();
+      if (!workflowSection.classList.contains('hidden') && sceneNow().skill) await renderScene();
     }
   }
 
@@ -273,8 +274,8 @@
     const skill = prepareSkillPackage(await readZip(await blob.arrayBuffer()));
     return { skill, plugin: buildChatGptPlugin(skill, item, await extensionLogo()) };
   }
-  function saveBytes(bytes, fileName) {
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  function saveBytes(bytes, fileName, type = 'application/zip') {
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
@@ -388,7 +389,8 @@
       doneHint: () => 'Pastikan toggle skill menyala dan "Code execution" aktif (Settings → Capabilities). Claude memakainya otomatis saat relevan.',
     },
   };
-  let installing = false;
+  let activeRun = null; // pemasangan yang belum selesai: { item, target, opts, flow, tabId, stepLabel }
+  let lastRun = null;
   let currentSteps = TARGETS.gemini.steps;
 
   function renderSteps(states) {
@@ -407,19 +409,25 @@
 
   /** `updateOf`: pluginId of the older version already in ChatGPT (upload a new version over it). */
   async function installItem(item, target = 'gemini', { updateOf = null } = {}) {
-    if (installing) return;
-    installing = true;
     const flow = flowScene;
+    const run = { item, target, opts: { updateOf }, flow, tabId: null, stepLabel: '' };
+    activeRun = lastRun = run;
+    const live = () => activeRun === run; // false setelah diabaikan atau diulang: jangan sentuh layar lagi
     const update = target === 'chatgpt' && updateOf;
     const cfg = update ? TARGETS.chatgptUpdate : TARGETS[target];
     currentSteps = cfg.steps;
     const states = [];
-    const step = (i, state) => { states[i] = state; renderSteps(states); };
+    const step = (i, state) => {
+      states[i] = state;
+      if (state === 'active') run.stepLabel = cfg.steps[i];
+      renderSteps(states);
+    };
     const fail = (i, message) => {
       step(i, 'fail');
       $('#install-title').textContent = 'Belum berhasil otomatis';
       setHint(message, 'error');
       show($('#install-manual'));
+      show($('#install-retry'));
     };
     installSection.dataset.itemId = item.id;
     installSection.dataset.target = target;
@@ -429,6 +437,7 @@
     $('#install-eyebrow').textContent = cfg.eyebrow;
     $('#install-title').textContent = item.title || item.name || 'Skill';
     hide($('#install-manual'));
+    hide($('#install-retry'));
     hide($('#install-continue-flow'));
     setHint('');
     only(installSection);
@@ -438,18 +447,22 @@
       try {
         currentSession = await verifyPremium();
       } catch (err) {
-        installing = false;
+        if (!live()) return;
+        activeRun = null;
         handleAuthError(err, 'Gagal memverifikasi akses Premium.');
         return;
       }
+      if (!live()) return;
       step(0, 'done');
 
       step(1, 'active');
       let blob;
       try { blob = await downloadPackage(item, currentSession.token); } catch (err) {
-        if (err?.code === 'premium_required' || err?.status === 401) { installing = false; handleAuthError(err); return; }
+        if (!live()) return;
+        if (err?.code === 'premium_required' || err?.status === 401) { activeRun = null; handleAuthError(err); return; }
         return fail(1, err.message || 'Paket gagal diunduh.');
       }
+      if (!live()) return;
       step(1, 'done');
 
       step(2, 'active');
@@ -461,8 +474,10 @@
         else skill = prepareSkillPackage(await readZip(await blob.arrayBuffer()));
         if (target === 'claude') claudePkg = buildClaudeZip(skill, item);
       } catch (err) {
+        if (!live()) return;
         return fail(2, err.message || 'Paket tidak sesuai format skill.');
       }
+      if (!live()) return;
       step(2, 'done');
 
       step(3, 'active');
@@ -473,8 +488,11 @@
             : target === 'claude' ? await assistClaudeInstall(claudePkg)
               : await assistInstall(skill);
       } catch (err) {
+        if (!live()) return;
         return fail(3, err.message || 'Halaman tujuan tidak bisa dibuka.');
       }
+      if (!live()) return;
+      run.tabId = result?.tabId ?? null;
       const pluginTitle = plugin?.manifest?.extensions?.['com.openai']?.interface?.displayName || item.title;
       if (!result?.ok) {
         // A deleted plugin: forget it so the next click adds it afresh.
@@ -502,10 +520,13 @@
       step(5, 'active');
       $('#install-title').textContent = cfg.waitTitle;
       setHint((result.stage === 'imported' && cfg.importedHint || cfg.waitHint) + skippedNote, 'info');
-      const installed = update ? (await waitUntilChatGptVersion(result.tabId, updateOf, item.version) && updateOf)
-        : target === 'chatgpt' ? await waitUntilChatGptInstalled(result.tabId, result.pluginId || null, { title: pluginTitle })
-        : target === 'claude' ? await waitUntilClaudeInstalled(result.tabId, skill.name)
-          : await waitUntilListed(result.tabId, skill.name);
+      show($('#install-retry'));
+      const stopped = () => !live();
+      const installed = update ? (await waitUntilChatGptVersion(result.tabId, updateOf, item.version, { stopped }) && updateOf)
+        : target === 'chatgpt' ? await waitUntilChatGptInstalled(result.tabId, result.pluginId || null, { title: pluginTitle, stopped })
+        : target === 'claude' ? await waitUntilClaudeInstalled(result.tabId, skill.name, { stopped })
+          : await waitUntilListed(result.tabId, skill.name, { stopped });
+      if (!live()) return;
       if (!installed) {
         step(5, 'wait');
         $('#install-title').textContent = 'Menunggu konfirmasi';
@@ -519,28 +540,98 @@
       onInstallSucceeded(item, target, flow);
       renderCatalog();
     } finally {
-      installing = false;
+      if (live()) {
+        activeRun = null;
+        const dialog = $('#pending-install');
+        if (dialog.open) {
+          dialog.close();
+          showNotice(`Pemasangan ${skillTitle(item)} sudah berakhir. Silakan lanjut memasang.`, 'info');
+        }
+      }
     }
   }
+
+  const skillTitle = (item) => item.title || item.name || 'Skill';
+
+  /** Pintu masuk semua tombol Pasang. Bila skill lain belum selesai, member memilih: tuntaskan atau abaikan. */
+  async function requestInstall(item, target, opts = {}, scene = null) {
+    if (activeRun) {
+      const same = String(activeRun.item.id) === String(item.id) && activeRun.target === target;
+      const choice = same ? 'resume' : await askPendingInstall(activeRun, item);
+      if (choice === 'resume') return resumeInstall();
+      if (choice !== 'ignore') return;
+      activeRun = null;
+    }
+    flowScene = scene;
+    resumeScene = null;
+    return installItem(item, target, opts);
+  }
+
+  /** Resolves 'resume', 'ignore', atau '' (ditutup). */
+  function askPendingInstall(run, nextItem) {
+    const dialog = $('#pending-install');
+    const name = skillTitle(run.item);
+    const ai = PLATFORMS[run.target].label;
+    $('#pending-title').textContent = `${name} belum selesai dipasang`;
+    $('#pending-text').textContent = `Yang belum: ${run.stepLabel || `pemasangan di ${ai}`}. Kalau diabaikan, skill ini bisa dipasang lagi nanti.`;
+    $('#pending-resume').textContent = `Selesaikan di ${ai}`;
+    $('#pending-ignore').textContent = `Abaikan, pasang ${skillTitle(nextItem)}`;
+    dialog.returnValue = '';
+    dialog.showModal();
+    return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+  }
+
+  const INSTALL_PAGES = {
+    gemini: /^https:\/\/gemini\.google\.com\/(u\/\d+\/)?(customize\/)?skills/,
+    chatgpt: /^https:\/\/chatgpt\.com\/plugins/,
+    claude: /^https:\/\/claude\.ai\/customize\/skills/,
+  };
+
+  /** Tampilkan lagi proses yang belum selesai dan buka tab AI-nya; mulai ulang bila tab itu sudah ditutup atau berpindah. */
+  async function resumeInstall() {
+    const run = activeRun;
+    if (!run) return;
+    const here = workflowSection.classList.contains('hidden') ? null : sceneNow().id;
+    clearTimeout(advanceTimer);
+    flowScene = run.flow;
+    resumeScene = here !== run.flow ? here : null;
+    if (run.flow) setScene(run.flow);
+    only(installSection);
+    if (run.tabId === null) return; // formulirnya masih disiapkan
+    try {
+      const tab = await chrome.tabs.get(run.tabId);
+      if (!INSTALL_PAGES[run.target].test(tab.url || '')) throw new Error('moved');
+      await chrome.tabs.update(run.tabId, { active: true });
+      if (tab.windowId) await chrome.windows.update(tab.windowId, { focused: true });
+    } catch {
+      if (activeRun === run) installItem(run.item, run.target, run.opts);
+    }
+  }
+
+  $('#install-retry').addEventListener('click', () => {
+    if (lastRun) installItem(lastRun.item, lastRun.target, lastRun.opts);
+  });
 
   async function onInstallSucceeded(item, target, flow) {
     if (flow) {
       const watching = () => flowScene === flow && !installSection.classList.contains('hidden');
-      if (bwState.scene === flow) sceneInstalled = true;
+      if (sceneNow().id === flow) sceneInstalled = true;
       if (!watching()) { // member sudah menekan Kembali: cukup segarkan scene-nya
-        if (bwState.scene === flow && !workflowSection.classList.contains('hidden')) renderScene();
+        if (sceneNow().id === flow && !workflowSection.classList.contains('hidden')) renderScene();
         return;
       }
       syncSceneNav();
+      hide($('#install-retry'));
       installSection.classList.add('is-done');
       await wait(1600);
       if (!watching()) return;
       installSection.classList.add('is-leaving');
       await wait(LEAVE_MS / 2);
-      if (watching()) await goScene(neighborScene(flow, 1), 1);
+      if (watching()) await goScene(resumeScene || besideScene(flow, 1), 1);
       installSection.classList.remove('is-leaving');
       return;
     }
+    hide($('#install-retry'));
     const contBtn = $('#install-continue-flow');
     const slug = String(item?.slug || item?.name || '').toLowerCase();
     if (contBtn && slug.includes('archon')) {
@@ -553,6 +644,7 @@
   $('#install-continue-flow')?.addEventListener('click', () => goScene('idea', 1));
 
   $('#install-close').addEventListener('click', () => {
+    if (resumeScene) return goScene(resumeScene, -1);
     only(catalogSection);
     renderCatalog();
   });
@@ -580,10 +672,10 @@
             chrome.tabs.create({ url: `https://chatgpt.com/plugins/${encodeURIComponent(known.pluginId)}` });
             return showNotice('Plugin sudah terpasang di ChatGPT — membuka halamannya.', 'good');
           }
-          return installItem(item, 'chatgpt', { updateOf: known.pluginId });
+          return requestInstall(item, 'chatgpt', { updateOf: known.pluginId });
         }
       }
-      installItem(item, { install: 'gemini', 'install-chatgpt': 'chatgpt', 'install-claude': 'claude' }[action]);
+      requestInstall(item, { install: 'gemini', 'install-chatgpt': 'chatgpt', 'install-claude': 'claude' }[action]);
     }
     if (action === 'open') {
       if (type === 'gem' && item?.gem_url) {
@@ -629,7 +721,7 @@
     only(tutorialSection);
   }
 
-  $('#tutorial-close').addEventListener('click', () => (flowScene ? goScene(flowScene, -1) : only(catalogSection)));
+  $('#tutorial-close').addEventListener('click', () => (flowScene ? goScene(resumeScene || flowScene, -1) : only(catalogSection)));
   $('#tutorial-download').addEventListener('click', (e) => {
     const item = catalogItems.find(p => String(p.id) === String(tutorialSection.dataset.itemId));
     downloadItem(item, e.currentTarget, tutorialSection.dataset.target || 'gemini');
@@ -651,9 +743,9 @@
     }
     showNotice('Status dicatat sebagai laporan member. Bukan verifikasi otomatis.', 'info');
     if (flowScene) {
-      const sc = sceneById(flowScene);
+      const sc = anyScene(flowScene);
       bwState[sc.bypass] = true;
-      return goScene(neighborScene(sc.id, 1), 1);
+      return goScene(resumeScene || besideScene(sc.id, 1), 1);
     }
     only(catalogSection);
     renderCatalog();
@@ -665,6 +757,7 @@
   let bwLoaded = false;
 
   async function loadBasicWizardState() {
+    await upgrade.load();
     if (bwLoaded) return bwState;
     try {
       const res = await chrome.storage.local.get(BW_STORAGE_KEY);
@@ -754,7 +847,16 @@
 
   const wait = (ms) => new Promise(r => setTimeout(r, ms));
   const urlCheck = () => (typeof validateGasExecUrl === 'function' ? validateGasExecUrl(bwState.gasExecUrl) : { ok: false, clean: '' });
-  const coreSkillOf = (sc) => BASIC_CORE_SKILLS.find(s => s.key === sc.skill);
+  const coreSkillBy = (key) => [...BASIC_CORE_SKILLS, HYBRID_SKILL].find(s => s.key === key);
+
+  // Scene yang tampil bisa milik alur dasar (bwState) atau gerbang lanjutan (upgrade).
+  const anyScene = (id) => upgradeSceneById(id) || sceneById(id);
+  const sceneNow = () => anyScene(upgrade.sceneId() || bwState.scene);
+  const NEW_HYBRID = 'mulai-hybrid'; // dari scene file ke jalur pemasangan sesuai metode
+  const besideScene = (id, dir) => (id === 'files' && dir > 0 && bwState.method !== 'dasar' ? NEW_HYBRID : upgradeSceneById(id) ? upgrade.neighbor(id, dir) || bwState.scene : neighborScene(id, dir, bwState));
+  function setScene(id) {
+    if (!upgrade.setScene(id)) bwState.scene = sceneById(id).id;
+  }
   const aiLabelOf = (id) => BASIC_AI_TARGETS[id]?.label || id;
 
   /** Pindah scene. `dir`: 1 maju, -1 mundur. */
@@ -762,10 +864,13 @@
     if (!currentSession?.token) return;
     clearTimeout(advanceTimer);
     await loadBasicWizardState();
+    if (id === NEW_HYBRID) id = await upgrade.startNew();
+    if (!id) return;
     // Datang dari layar lain: scene lama tidak terlihat, jadi tidak perlu ikut bergeser keluar.
     if (workflowSection.classList.contains('hidden')) $('#bw-stage').innerHTML = '';
     flowScene = null;
-    bwState.scene = sceneById(id).id;
+    resumeScene = null;
+    setScene(id);
     saveBasicWizardState();
     only(workflowSection);
     hide($('#wf-runner'));
@@ -775,14 +880,14 @@
 
   /** Tugas selesai: centang muncul di animasi, lalu scene bergeser sendiri. */
   function completeScene() {
-    const from = bwState.scene;
+    const from = sceneNow().id;
     $('#bw-stage .scene')?.classList.add('is-done');
     const msg = $('#scene-need');
     if (msg) msg.textContent = '';
     syncSceneNav();
     clearTimeout(advanceTimer);
     advanceTimer = setTimeout(() => {
-      if (bwState.scene === from && !workflowSection.classList.contains('hidden')) goScene(neighborScene(from, 1), 1);
+      if (sceneNow().id === from && !workflowSection.classList.contains('hidden')) goScene(besideScene(from, 1), 1);
     }, DONE_HOLD_MS);
   }
 
@@ -790,25 +895,26 @@
     const back = $('#scene-back');
     const next = $('#scene-next');
     const reset = $('#bw-reset');
-    const sc = sceneById(bwState.scene);
+    const sc = sceneNow();
     const first = sc.id === BASIC_SCENES[0].id;
     back.style.visibility = first && !flowScene ? 'hidden' : 'visible';
-    sc.id === 'done' ? hide(next) : show(next);
-    first || flowScene ? hide(reset) : show(reset);
+    sc.id === 'done' || sc.nav === false ? hide(next) : show(next);
+    first || flowScene || sc.track ? hide(reset) : show(reset);
     const urlOk = urlCheck().ok;
-    const ready = sceneReady(bwState, sc.id, { installed: sceneInstalled, urlOk });
+    let ready = sc.skill && sc.track ? sceneInstalled || bwState[sc.bypass] : sc.track ? upgrade.ready(sc) : sceneReady(bwState, sc.id, { installed: sceneInstalled, urlOk });
+    if (sc.id === 'files' && hybridProblems().length) ready = false;
     next.textContent = sc.skill && !ready ? 'Sudah terpasang' : sc.next || 'Lanjut';
     ready ? next.classList.add('is-ready') : next.classList.remove('is-ready');
   }
 
   $('#scene-back')?.addEventListener('click', () => {
-    if (flowScene) return goScene(flowScene, -1); // keluar dari layar proses pasang
-    return goScene(neighborScene(bwState.scene, -1), -1);
+    if (flowScene) return goScene(resumeScene || flowScene, -1); // keluar dari layar proses pasang
+    return goScene(besideScene(sceneNow().id, -1), -1);
   });
 
   async function nextScene() {
-    const sc = sceneById(bwState.scene);
-    const need = sceneNeed(bwState, sc.id, { urlOk: urlCheck().ok });
+    const sc = sceneNow();
+    const need = sc.track ? upgrade.need(sc.id) : sceneNeed(bwState, sc.id, { urlOk: urlCheck().ok }) || (sc.id === 'files' && hybridProblems().length ? 'Perbaiki dulu catatan di atas.' : '');
     if (need) {
       const msg = $('#scene-need');
       if (msg) {
@@ -817,11 +923,11 @@
         void msg.offsetWidth; // ulangi animasi
         msg.classList.add('nudge');
       }
-      $('#bw-stage [data-bw-field]')?.focus?.();
+      $('#bw-stage .scene:not(.is-leaving) :is([data-bw-field],[data-up-field])')?.focus?.();
       return;
     }
     if (sc.skill && !sceneInstalled) bwState[sc.bypass] = true;
-    await goScene(neighborScene(sc.id, 1), 1);
+    await goScene(resumeScene || besideScene(sc.id, 1), 1);
   }
   $('#scene-next')?.addEventListener('click', nextScene);
 
@@ -835,7 +941,7 @@
   footerCatalogBtn?.addEventListener('click', async () => {
     if (!currentSession?.token) return;
     if (workflowSection.classList.contains('hidden')) {
-      await goScene(bwState.scene);
+      await goScene(sceneNow().id);
     } else {
       clearTimeout(advanceTimer);
       only(catalogSection);
@@ -843,11 +949,26 @@
     }
   });
 
-  $('#catalog-back-scene')?.addEventListener('click', () => goScene(bwState.scene, -1));
-  $('#bw-start-manual')?.addEventListener('click', () => goScene(bwState.scene, -1));
+  $('#catalog-back-scene')?.addEventListener('click', () => goScene(sceneNow().id, -1));
+  $('#bw-start-manual')?.addEventListener('click', () => goScene(sceneNow().id, -1));
 
   const mainBtn = (attr, label) => `<button type="button" class="bw-btn-main" ${attr}>${label}</button>`;
   const quietBtn = (attr, label) => `<button type="button" class="scene-quiet" ${attr}>${label}</button>`;
+  const pairs = (rows) => rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  const scaleTable = (stack) => `<dl class="stack-parts">${pairs(stackRows(stack))}</dl><dl class="stack-scale">${pairs(scaleOf(stack).rows)}</dl>`;
+  const upgrade = createUpgradePanel({
+    $, esc, mainBtn, quietBtn, showNotice, saveBytes, scaleTable,
+    basic: () => bwState,
+    go: goScene,
+    next: nextScene,
+    complete: completeScene,
+    render: () => renderScene(),
+    syncNav: syncSceneNav,
+    copy: copyToClipboard,
+    send: sendPromptToAiTab,
+    // Tab baru, supaya tab Apps Script atau GitHub milik member tidak tertimpa.
+    openTab: (url) => url && chrome.tabs.create({ url, active: true }),
+  });
   const pasteBox = (key, label, placeholder, upload) => `
     <textarea class="bw-textarea" data-bw-field="${key}" aria-label="${label}" placeholder="${placeholder}">${esc(bwState[key])}</textarea>
     ${upload ? quietBtn(`data-bw-upload="${key}"`, 'Pilih file .md atau .txt') : ''}`;
@@ -864,7 +985,8 @@
       ? `<p class="scene-ok">Sudah terpasang di ${label}</p>`
       : mainBtn(attrs, `Pasang ke ${label}`)}
       ${picker}
-      <div class="scene-links">${installed ? quietBtn(attrs, 'Pasang ulang') : ''}${zip}</div>`;
+      <div class="scene-links">${installed ? quietBtn(attrs, 'Pasang ulang') : ''}${zip}</div>
+      ${sc.id === BASIC_SCENES[0].id ? quietBtn('data-up="enter"', 'Sudah punya aplikasi? Naikkan levelnya') : ''}`;
   }
 
   function sceneBody(sc, ai) {
@@ -872,6 +994,32 @@
       case 'idea': return `
         <input type="text" class="scene-input" data-bw-field="appIdea" aria-label="Ide aplikasi" value="${esc(bwState.appIdea)}" placeholder="Contoh: kasir toko sembako" autocomplete="off">
         <div class="bw-chips">${IDEA_PRESETS.map(p => `<button type="button" class="bw-chip" data-bw-idea-preset="${esc(p)}">${esc(p)}</button>`).join('')}</div>`;
+      case 'method': {
+        const way = (attr, title, sub, now, tag = '') => `<button type="button" class="up-gate${tag ? ' is-open' : ''}" ${attr}${now ? ' aria-current="true"' : ''}><span><strong>${title}</strong><small>${sub}</small></span>${tag ? `<em>${tag}</em>` : ''}</button>`;
+        return `<div class="up-gates">${way('data-bw-method="dasar"', 'Dasar', 'Apps Script dan Google Sheets. Cukup akun Google.', false, 'Disarankan')}
+          ${way('data-bw-by="pack"', 'Paket siap pakai', 'Gabungan hybrid yang sudah dipilihkan.', bwState.methodBy === 'pack')}
+          ${way('data-bw-by="rakit"', 'Rakit sendiri', 'Pilih frontend dan database-nya sendiri.', bwState.methodBy === 'rakit')}</div>`;
+      }
+      case 'pack': return `<div class="up-gates">${PACKS.map(p => {
+        const s = parseStack(p.id);
+        const f = FRONTS[s.front];
+        return `<button type="button" class="up-gate stack-card${f.good ? ' is-open' : ''}" data-bw-method="${p.id}"${bwState.method === p.id ? ' aria-current="true"' : ''}>
+          <span class="stack-top"><strong>${p.title}</strong><em>${f.tag}</em></span><small>${p.fit}. Sekitar ${scaleOf(s).users} pengguna bersamaan.</small>
+          <span class="stack-parts">${stackRows(s).filter(([k]) => k !== 'File').map(([k, v]) => `<span><small>${k}</small><b>${v}</b></span>`).join('')}</span></button>`;
+      }).join('')}</div>`;
+      case 'rakit': {
+        const s = parseStack(bwState.method) || parseStack(PACKS[0].id);
+        const row = (label, inner) => `<div class="stack-row" role="group" aria-label="${label}"><strong>${label}</strong><div>${inner}</div></div>`;
+        const pick = (part, label, options) => row(label, options
+          .map(([value, name, tag, on]) => `<button type="button" data-bw-part="${part}" data-bw-value="${value}" aria-pressed="${on}"><b>${name}</b><small>${tag}</small></button>`).join(''));
+        const fixed = (label, name, note) => row(label, `<p><b>${name}</b><small>${note}</small></p>`);
+        return pick('front', 'Frontend', Object.entries(FRONTS).map(([id, f]) => [id, f.short, f.tag, s.front === id]))
+          + fixed('Backend', 'Apps Script', 'Dipakai semua rakitan')
+          + pick('db', 'Database', Object.entries(DBS).map(([id, x]) => [id, x.name, x.tag, s.db === id]))
+          + fixed('File', 'Google Drive', 'Foto dan dokumen')
+          + pick('live', 'Layar langsung', [['tidak', 'Tidak', 'Muat ulang biasa', !s.live], ['ya', 'Firebase', 'Berubah sendiri', s.live]]);
+      }
+      case 'skala': return scaleTable(parseStack(bwState.method) || { db: 'sheets' });
       case 'prd-chat': return mainBtn('data-bw-send="prd-init"', `Buka ${ai}`) + quietBtn('data-bw-copy="prd-init"', 'Salin prompt saja');
       case 'prd-save': return pasteBox('prdText', 'PRD dari ARCHON', 'Tempel PRD di sini', true)
         + quietBtn('data-bw-send="prd-rec"', 'Bingung menjawab? Isi “pakai rekomendasi”');
@@ -885,13 +1033,15 @@
         <div class="bw-actions-2">
           <button type="button" class="bw-btn-sub" data-bw-copy="raw-design"${bwState.designMd.trim() ? '' : ' disabled'}>Salin DESIGN.md</button>
           <button type="button" class="bw-btn-sub" data-bw-copy="raw-stitch"${bwState.stitchMasterPrompt.trim() ? '' : ' disabled'}>Salin prompt</button>
-        </div>`;
+        </div>
+        ${quietBtn('data-bw-copy="stitch-continue"', 'Ada layar yang kurang? Salin prompt lanjutan')}`;
       case 'build': return `${mainBtn('data-bw-send="build-init"', `Buka ${ai}`)}${quietBtn('data-bw-copy="build-init"', 'Salin prompt saja')}
         ${bwState.ai.build === 'claude' ? '<p class="scene-note">Di Claude, pastikan Code execution aktif di Settings, Capabilities.</p>' : ''}`;
       case 'acc-kode': return mainBtn('data-bw-acc="acc-kode"', 'Setujui Kode.gs') + quietBtn('data-bw-acc="lanjut-kode"', 'Kodenya terpotong, minta lanjutkan');
       case 'acc-index': return mainBtn('data-bw-acc="acc-index"', 'Setujui tampilan') + quietBtn('data-bw-acc="fix-index"', 'Belum cocok, minta revisi');
       case 'files': {
         const check = inspectSantrimanFiles(bwState.kodeGs, bwState.indexHtml);
+        const wrong = hybridProblems();
         const badge = (ok, name) => `<span class="${ok ? 'bw-badge-ok' : 'bw-badge-warn'}">${ok ? `✓ ${name}` : `${name} belum ada`}</span>`;
         return `
         <div id="bw-g6-drop" class="wf-dropzone" tabindex="0" role="button" aria-label="Pilih atau tarik file Kode.gs, Index.html, atau ZIP">
@@ -900,6 +1050,7 @@
         </div>
         <div class="bw-checks">${badge(check.kodeChecks.present, 'Kode.gs')}${badge(check.indexChecks.present, 'Index.html')}</div>
         ${check.kodeChecks.present && check.indexChecks.present && check.warnings.length ? `<p class="scene-note is-warn">${esc(check.warnings.join(' '))}</p>` : ''}
+        ${wrong.length ? `<p class="scene-note is-warn">${esc(wrong.join(' '))}</p>${mainBtn('data-bw-send="fix-hybrid"', `Minta ${esc(aiLabelOf(bwState.ai.build))} memperbaiki`)}` : ''}
         <details class="scene-more"><summary>Tempel manual</summary>
           ${pasteBox('kodeGs', 'Isi Kode.gs', 'Isi Kode.gs', false)}${pasteBox('indexHtml', 'Isi Index.html', 'Isi Index.html', false)}
         </details>`;
@@ -912,7 +1063,7 @@
         const url = urlCheck();
         return `<p class="scene-ok">${esc(bwState.appIdea || 'Web app Santriverse')}</p>
         ${url.ok ? mainBtn(`data-bw-open-url="${esc(url.clean)}"`, 'Buka aplikasimu') : ''}
-        <div class="scene-links">${quietBtn('data-bw-new-quest="1"', 'Bikin aplikasi lagi')}${quietBtn('data-bw-open-catalog="1"', 'Lihat semua skill')}</div>`;
+        <div class="scene-links">${url.ok ? quietBtn('data-up="door"', 'Ada pintu rahasia di sini') : ''}${quietBtn('data-bw-new-quest="1"', 'Bikin aplikasi lagi')}${quietBtn('data-bw-open-catalog="1"', 'Lihat semua skill')}</div>`;
       }
       default: return '';
     }
@@ -923,18 +1074,18 @@
     const wrap = $('#bw-stage');
     if (!wrap || typeof BASIC_SCENES === 'undefined') return;
     const seq = ++sceneSeq;
-    const sc = sceneById(bwState.scene);
+    const sc = sceneNow();
     const ai = sc.stage ? esc(aiLabelOf(bwState.ai[sc.stage])) : '';
-    const { item, installed } = sc.skill ? await skillInstallStatusFor(coreSkillOf(sc), bwState.ai[sc.stage]) : { item: null, installed: false };
+    const { item, installed } = sc.skill ? await skillInstallStatusFor(coreSkillBy(sc.skill), bwState.ai[sc.stage]) : { item: null, installed: false };
     if (seq !== sceneSeq) return; // sudah ada render yang lebih baru
     sceneInstalled = installed;
-    const body = sc.skill ? skillSceneBody(sc, item, installed) : sceneBody(sc, ai);
-    const fill = (t) => esc(t).replace('{ai}', ai);
+    const body = sc.skill ? skillSceneBody(sc, item, installed) : sc.track ? upgrade.body(sc, ai) : sceneBody(sc, ai);
+    const fill = (t) => esc(t).replaceAll('{ai}', ai);
     const ready = sc.skill && (installed || bwState[sc.bypass]);
     const old = dir && typeof wrap.insertAdjacentHTML === 'function' ? wrap.querySelector('.scene:not(.is-leaving)') : null;
 
     const html = `<div class="scene${dir ? ' is-entering' : ''}${ready ? ' is-done' : ''}" data-scene="${sc.id}" style="--dir:${dir || 1}">
-      <div class="scene-art">${sceneArt(sc.art, ai)}</div>
+      <div class="scene-art">${upgrade.art(sc) || sceneArt(sc.art, ai)}</div>
       <h2 class="scene-title" tabindex="-1">${fill(sc.title)}</h2>
       <p class="scene-text">${fill(sc.text)}</p>
       <div class="scene-body">${body}</div>
@@ -956,14 +1107,18 @@
     if (dir && typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   }
 
+  const hybridProblems = () => methodProblems(bwState.method, cleanCodeFence(bwState.kodeGs), cleanCodeFence(bwState.indexHtml));
+
   function promptForBasicAction(key) {
+    if (key === 'fix-hybrid') return { ai: bwState.ai.build, text: fixPrompt('Kode.gs dan Index.html', hybridProblems(), ' Ikuti KONTRAK HYBRID di awal chat.'), label: 'Prompt perbaikan' };
     if (key === 'prd-init') return { ai: bwState.ai.prd, text: buildGate2PrdPrompt(bwState), label: 'Prompt ARCHON' };
     if (key === 'prd-rec') return { ai: bwState.ai.prd, text: 'pakai rekomendasi', label: 'Jawaban rekomendasi' };
     if (key === 'stitch-1') return { ai: bwState.ai.stitch, text: buildGate3DesignPrompt(bwState), label: 'Prompt Stitch 1/2' };
     if (key === 'stitch-2') return { ai: bwState.ai.stitch, text: buildGate3StitchPackPrompt(bwState), label: 'Prompt Stitch 2/2 + PRD' };
     if (key === 'build-init') return { ai: bwState.ai.build, text: buildGate5ClaudePrompt(bwState), label: 'Prompt BUILD Santriman' };
     if (key === 'raw-design') return { ai: null, text: bwState.designMd.trim(), label: 'DESIGN.md' };
-    if (key === 'raw-stitch') return { ai: null, text: bwState.stitchMasterPrompt.trim(), label: 'Master Prompt Stitch' };
+    if (key === 'raw-stitch') return { ai: null, text: bwState.stitchMasterPrompt.trim(), label: 'Prompt Stitch' };
+    if (key === 'stitch-continue') return { ai: null, text: STITCH_CONTINUE_PROMPT, label: 'Prompt lanjutan' };
     if (key === 'g6-kode') return { ai: null, text: cleanCodeFence(bwState.kodeGs), label: 'Kode.gs' };
     if (key === 'g6-index-name') return { ai: null, text: 'Index', label: 'Nama "Index"' };
     if (key === 'g6-index') return { ai: null, text: cleanCodeFence(bwState.indexHtml), label: 'Index.html' };
@@ -997,7 +1152,7 @@
       await renderScene();
       // Ada peringatan? Biarkan terbaca dulu; member menekan Lanjut sendiri.
       const check = inspectSantrimanFiles(bwState.kodeGs, bwState.indexHtml);
-      if (check.ready && !check.warnings.length) completeScene();
+      if (check.ready && !check.warnings.length && !hybridProblems().length) completeScene();
     } else {
       showNotice('Pilih file Kode.gs (.gs), Index.html (.html), atau .zip.', 'warn');
     }
@@ -1036,18 +1191,42 @@
       completeScene();
       return;
     }
+    const methodBtn = e.target.closest('[data-bw-method]');
+    if (methodBtn) {
+      bwState.method = methodBtn.dataset.bwMethod;
+      if (bwState.method === 'dasar') bwState.methodBy = '';
+      await goScene(bwState.method === 'dasar' ? 'prd-chat' : 'skala', 1);
+      return;
+    }
+    const byBtn = e.target.closest('[data-bw-by]');
+    if (byBtn) {
+      bwState.methodBy = byBtn.dataset.bwBy;
+      if (bwState.methodBy === 'rakit' && bwState.method === 'dasar') bwState.method = PACKS[0].id;
+      await goScene(bwState.methodBy, 1);
+      return;
+    }
+    const partBtn = e.target.closest('[data-bw-part]');
+    if (partBtn) {
+      const { bwPart: part, bwValue: value } = partBtn.dataset;
+      bwState.method = stackId({ ...parseStack(bwState.method), [part]: part === 'live' ? value === 'ya' : value });
+      saveBasicWizardState();
+      await renderScene();
+      $(`#bw-stage [data-bw-part="${part}"][data-bw-value="${value}"]`)?.focus?.();
+      return;
+    }
     const aiBtn = e.target.closest('[data-bw-ai]');
     if (aiBtn) {
       bwState.ai[aiBtn.dataset.bwAi] = aiBtn.dataset.bwAiId;
-      bwState[sceneById(bwState.scene).bypass] = false; // "Sudah terpasang" hanya berlaku untuk AI sebelumnya
+      bwState[sceneNow().bypass] = false; // "Sudah terpasang" hanya berlaku untuk AI sebelumnya
       saveBasicWizardState();
       await renderScene();
       $(`#bw-stage [data-bw-ai-id="${bwState.ai[aiBtn.dataset.bwAi]}"]`)?.focus?.();
       return;
     }
     if (e.target.closest('[data-bw-new-quest]')) {
-      const { ai, archonBypassInstall, stitchBypassInstall, buildBypassInstall } = bwState;
-      bwState = { ...defaultBasicState(), ai, archonBypassInstall, stitchBypassInstall, buildBypassInstall };
+      if (!await upgrade.keep()) return; // aplikasi yang selesai masuk koleksi dulu
+      const { ai, archonBypassInstall, stitchBypassInstall, buildBypassInstall, hybridBypassInstall } = bwState;
+      bwState = { ...defaultBasicState(), ai, archonBypassInstall, stitchBypassInstall, buildBypassInstall, hybridBypassInstall };
       await goScene('idea', 1);
       return;
     }
@@ -1058,21 +1237,16 @@
     }
     const instBtn = e.target.closest('[data-bw-install]');
     if (instBtn) {
-      const sk = BASIC_CORE_SKILLS.find(s => s.key === instBtn.dataset.bwInstall);
+      const sk = coreSkillBy(instBtn.dataset.bwInstall);
       const plat = instBtn.dataset.bwPlatform || sk?.defaultAi || 'gemini';
       const item = findCatalogSkill(catalogItems, sk, plat);
       if (!item) return showNotice('Skill tidak ditemukan di katalog.', 'warn');
-      if (installing && (installSection.dataset.itemId !== String(item.id) || installSection.dataset.target !== plat)) {
-        return showNotice('Pemasangan sebelumnya masih berjalan. Selesaikan dulu di tab AI-nya.', 'warn');
-      }
-      flowScene = bwState.scene;
-      if (installing) return only(installSection); // kembali ke proses yang sedang berjalan
-      installItem(item, plat);
+      requestInstall(item, plat, {}, sceneNow().id);
       return;
     }
     const dlBtn = e.target.closest('[data-bw-download]');
     if (dlBtn) {
-      const sk = BASIC_CORE_SKILLS.find(s => s.key === dlBtn.dataset.bwDownload);
+      const sk = coreSkillBy(dlBtn.dataset.bwDownload);
       const plat = dlBtn.dataset.bwPlatform || sk?.defaultAi || 'gemini';
       const item = findCatalogSkill(catalogItems, sk, plat);
       if (item) downloadItem(item, dlBtn, plat);
@@ -1105,7 +1279,7 @@
     const copyBtn = e.target.closest('[data-bw-copy]');
     if (sendBtn || (copyBtn && !copyBtn.disabled)) {
       const act = sendBtn ? sendBtn.dataset.bwSend : copyBtn.dataset.bwCopy;
-      const from = bwState.scene;
+      const from = sceneNow().id;
       const p = promptForBasicAction(act);
       if (!p?.text) return;
       if (sendBtn) await sendPromptToAiTab(p.ai, p.text, p.label);
@@ -1113,20 +1287,20 @@
       if (SENT_FLAGS[act]) {
         bwState[SENT_FLAGS[act]] = true;
         saveBasicWizardState();
-        if (bwState.scene === from) completeScene();
+        if (sceneNow().id === from) completeScene();
       }
       return;
     }
     const accBtn = e.target.closest('[data-bw-acc]');
     if (accBtn) {
       const id = accBtn.dataset.bwAcc;
-      const from = bwState.scene;
+      const from = sceneNow().id;
       const cmd = SANTRIMAN_ACC_COMMANDS.find(c => c.id === id);
       if (cmd) await sendPromptToAiTab(bwState.ai.build, cmd.text, cmd.label);
       if (ACC_FLAGS[id]) {
         bwState[ACC_FLAGS[id]] = true;
         saveBasicWizardState();
-        if (bwState.scene === from) completeScene();
+        if (sceneNow().id === from) completeScene();
       }
       return;
     }
@@ -1156,7 +1330,7 @@
   $('#bw-stage')?.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (e.target.id === 'bw-g6-drop') { e.preventDefault(); $('#bw-g6-file')?.click(); return; }
-    if (e.key === 'Enter' && e.target.matches?.('.scene-input') && bwState.scene !== 'pin') { e.preventDefault(); nextScene(); }
+    if (e.key === 'Enter' && e.target.matches?.('.scene-input') && sceneNow().id !== 'pin') { e.preventDefault(); nextScene(); }
   });
 
   $('#bw-stage')?.addEventListener('change', (e) => {
@@ -1611,6 +1785,7 @@
     currentSession = null;
     catalogItems = [];
     stationState = null;
+    activeRun = null;
     hide($('#logout-btn'));
     only(loginSection);
     showNotice('Sesi berakhir.', 'info');

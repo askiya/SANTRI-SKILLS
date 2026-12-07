@@ -330,3 +330,20 @@ test('content script and bridge go through Buat → Upload and stop at Review', 
     server.close();
   }
 });
+
+test('an ignored install stops polling its AI tab', async () => {
+  let asked = 0;
+  const before = global.chrome;
+  global.chrome = { tabs: { sendMessage: async () => { asked++; return {}; } } };
+  try {
+    const { waitUntilListed } = require('../extension/gemini-adapter.js');
+    const { waitUntilClaudeInstalled } = require('../extension/claude-adapter.js');
+    const { waitUntilChatGptInstalled, waitUntilChatGptVersion } = require('../extension/chatgpt-adapter.js');
+    const stopped = () => true;
+    assert.equal(await waitUntilListed(1, 'x', { stopped }), false);
+    assert.equal(await waitUntilClaudeInstalled(1, 'x', { stopped }), false);
+    assert.equal(await waitUntilChatGptInstalled(1, null, { stopped }), null);
+    assert.equal(await waitUntilChatGptVersion(1, 'p', '1', { stopped }), false);
+    assert.equal(asked, 0);
+  } finally { global.chrome = before; }
+});

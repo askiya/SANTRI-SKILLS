@@ -46,6 +46,39 @@ const SCENE_ART = {
     ${[[54, 32], [103, 32], [152, 32], [54, 61], [103, 61], [54, 90], [152, 90]].map(([x, y], i) => artLine(x, y, 34, i + 1, i < 3 ? 'a-good' : 'a-dim')).join('')}`,
   live: () => `${ART_WINDOW}
     <rect class="a-track" x="88" y="70" width="64" height="36" rx="18"/><circle class="a-knob" cx="106" cy="88" r="13"/>`,
+  // Gerbang lanjutan.
+  // Tiga lapis rakitan: frontend, backend, database.
+  stack: () => ['a-blue', 'a-accent', 'a-good'].map((c, i) => `<g class="a-drop" style="--i:${4 - i * 2}"><rect class="a-card" x="62" y="${22 + i * 40}" width="116" height="32" rx="10"/><rect class="${c}" x="72" y="${31 + i * 40}" width="14" height="14" rx="4"/></g>${artLine(96, 35 + i * 40, 62 - i * 10, 5 + i)}`).join(''),
+  door: () => `
+    <path class="a-front" d="M62 142h116"/><path class="a-face" d="M78 142V66a42 42 0 0 1 84 0v76z"/>
+    <path class="a-accent a-glow" d="M88 142V68a32 32 0 0 1 64 0v74z"/>
+    <g class="a-door"><path class="a-card" d="M88 142V68a32 32 0 0 1 64 0v74z"/><circle class="a-accent" cx="142" cy="100" r="4"/></g>`,
+  scan: () => `
+    <rect class="a-card" x="66" y="18" width="108" height="124" rx="13"/>
+    ${artLine(82, 38, 54, 1, 'a-accent')}${artLine(82, 56, 76, 2)}${artLine(82, 74, 62, 3, 'a-blue')}${artLine(82, 92, 76, 4)}${artLine(82, 110, 44, 5, 'a-good')}
+    <rect class="a-scan a-good" x="54" y="24" width="132" height="4" rx="2"/>`,
+  gates: () => ['a-good', 'a-accent', 'a-blue'].map((c, i) => `<g class="a-pop" style="--i:${i * 2}"><path class="a-face" d="M${44 + i * 54} 138V70a22 22 0 0 1 44 0v68z"/><path class="${c}" d="M${53 + i * 54} 138V72a13 13 0 0 1 26 0v66z"/></g>`).join('') + '<path class="a-front" d="M36 138h168"/>',
+  'gas-add': () => `${ART_WINDOW}<path class="a-line" d="M102 44v90"/>
+    ${artLine(60, 56, 32, 1)}<g class="a-pop" style="--i:3"><rect class="a-accent" x="58" y="72" width="36" height="14" rx="5"/></g>
+    <g class="a-pop" style="--i:1"><circle class="a-good" cx="82" cy="114" r="11"/><path class="a-mark" d="M82 108v12M76 114h12"/></g>
+    ${artLine(114, 58, 60, 5, 'a-blue')}${artLine(114, 73, 46, 6)}${artLine(114, 88, 56, 7)}${artLine(114, 103, 32, 8)}`,
+  'gas-deploy': () => `${ART_WINDOW}
+    <rect class="a-accent a-pop" style="--i:1" x="132" y="27" width="50" height="13" rx="6"/>
+    ${artLine(64, 60, 40, 2)}<g class="a-pop" style="--i:4"><rect class="a-card" x="64" y="76" width="112" height="20" rx="7"/><text class="a-text" x="120" y="90" text-anchor="middle">Versi baru</text></g>
+    <rect class="a-good a-pop" style="--i:6" x="130" y="108" width="46" height="14" rx="7"/>`,
+  'gas-run': () => `${ART_WINDOW}
+    <g class="a-pop" style="--i:1"><circle class="a-good" cx="72" cy="62" r="11"/><path class="a-white" d="M69 56l9 6-9 6z"/></g>
+    ${artLine(92, 59, 70, 2)}${artLine(62, 88, 100, 5, 'a-good')}${artLine(62, 102, 84, 8, 'a-good')}${artLine(62, 116, 110, 11, 'a-good')}`,
+  upload: () => `
+    <path class="a-face" d="M60 98v32a12 12 0 0 0 12 12h96a12 12 0 0 0 12-12V98"/><path class="a-front" d="M52 98h24M164 98h24"/>
+    ${[0, 1, 2, 3, 4].map(i => `<g class="a-drop" style="--i:${i}"><rect class="a-card" x="${62 + i * 24}" y="${[70, 50, 36, 50, 70][i]}" width="20" height="26" rx="5"/><rect class="${['a-accent', 'a-blue', 'a-good'][i % 3]}" x="${66 + i * 24}" y="${[77, 57, 43, 57, 77][i]}" width="12" height="4" rx="2"/></g>`).join('')}`,
+  phone: () => `
+    <rect class="a-card" x="84" y="14" width="72" height="130" rx="15"/>
+    ${[0, 1, 2, 3, 4, 5].map(i => `<rect class="${i === 4 ? 'a-accent a-pop' : 'a-dim'}" style="--i:4" x="${94 + (i % 3) * 19}" y="${34 + Math.floor(i / 3) * 24}" width="14" height="14" rx="4"/>`).join('')}`,
+  db: () => `
+    <path class="a-face" d="M74 40v84c0 10 20 18 46 18s46-8 46-18V40"/><ellipse class="a-face" cx="120" cy="40" rx="46" ry="18"/>
+    <path class="a-line" d="M74 68c0 10 20 18 46 18s46-8 46-18M74 96c0 10 20 18 46 18s46-8 46-18"/>
+    ${[0, 1, 2].map(i => `<circle class="a-good a-pop" style="--i:${i * 2 + 1}" cx="150" cy="${72 + i * 27}" r="4.5"/>`).join('')}`,
   done: () => `${ART_WINDOW}
     <rect class="a-accent" x="62" y="54" width="54" height="34" rx="7"/><rect class="a-blue" x="124" y="54" width="54" height="34" rx="7"/><rect class="a-dim" x="62" y="98" width="116" height="6" rx="3"/><rect class="a-dim" x="62" y="112" width="78" height="6" rx="3"/>
     ${Array.from({ length: 14 }, (_, i) => `<rect class="a-confetti ${['a-accent', 'a-blue', 'a-good'][i % 3]}" style="--x:${Math.round(Math.cos(i * 0.449) * (80 + (i % 4) * 9))}px;--y:${Math.round(Math.sin(i * 0.449) * 62 + (i % 3) * 7)}px;--r:${i * 47}deg" x="117" y="75" width="6" height="9" rx="2"/>`).join('')}`,

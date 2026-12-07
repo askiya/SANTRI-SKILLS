@@ -35,7 +35,7 @@ test('install wizard handles Claude: premium first, Claude ZIP, member presses U
   assert.ok(install.indexOf('verifyPremium()') < install.indexOf('downloadPackage('));
   assert.match(install, /if \(target === 'claude'\) claudePkg = buildClaudeZip\(skill, item\)/);
   assert.match(install, /assistClaudeInstall\(claudePkg\)/);
-  assert.match(install, /waitUntilClaudeInstalled\(result\.tabId, skill\.name\)/);
+  assert.match(install, /waitUntilClaudeInstalled\(result\.tabId, skill\.name, \{ stopped \}\)/);
   assert.match(code, /'install-claude': 'claude'/);
   assert.match(code, /PASANG KE CLAUDE/);
 });

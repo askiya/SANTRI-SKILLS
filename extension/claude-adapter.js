@@ -55,9 +55,9 @@ async function assistClaudeInstall(pkg) {
 }
 
 /** Wait until Claude lists the skill (the member pressed Upload). */
-async function waitUntilClaudeInstalled(tabId, name, { timeoutMs = 5 * 60 * 1000 } = {}) {
+async function waitUntilClaudeInstalled(tabId, name, { timeoutMs = 5 * 60 * 1000, stopped } = {}) {
   const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
+  while (Date.now() < end && !stopped?.()) {
     try {
       const state = await chrome.tabs.sendMessage(tabId, { type: 'claude:state', names: [name] });
       if (state?.present?.includes(name) && !state.onUploadPage) return true;
