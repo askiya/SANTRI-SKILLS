@@ -288,3 +288,28 @@ body:has(> #scene-nav:not(.hidden)) .notice{bottom:auto;top:74px}
 .stack-row button[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--surface))}
 .stack-row b{font-size:13px}
 .stack-row small{font-size:12px;color:var(--muted)}
+/* Cek keamanan dan "Ada masalah?" */
+.up-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+.up-tools .bw-btn-sub:disabled{opacity:.55;cursor:default}
+.safe-sum{margin:0;font-weight:700;color:var(--text)}
+.safe-list{width:100%;text-align:left;border-top:1px solid var(--border)}
+.safe-list details{border-bottom:1px solid var(--border)}
+.safe-list summary{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:42px;cursor:pointer;list-style:none}
+.safe-list summary::-webkit-details-marker{display:none}
+.safe-list summary:focus-visible{outline:2px solid var(--accent2);outline-offset:2px;border-radius:6px}
+.safe-list b{font-size:13px;font-weight:600}
+.safe-list summary:hover b{text-decoration:underline;text-underline-offset:3px}
+.safe-list summary::before{content:"";flex:none;width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.safe-list details[open] summary::before{transform:rotate(45deg)}
+.safe-list summary b{flex:1}
+.safe-list em{flex:none;font-size:12px;font-style:normal;font-weight:700;color:var(--muted)}
+.safe-list .is-ada em{color:var(--good)}
+.safe-list :is(.is-bahaya,.is-kurang,.is-cek) em{color:var(--warn)}
+.safe-list p{margin:0 0 10px;font-size:12.5px;line-height:1.5;color:var(--muted);text-wrap:pretty;overflow-wrap:anywhere}
+.safe-list .safe-note{color:var(--text)}
+#trouble-answer{display:grid;gap:8px;justify-items:center;width:100%}
+#trouble-answer:empty{display:none}
+.fix-card{width:100%;padding:11px 13px;border:1px solid var(--border);border-radius:12px;background:var(--surface);text-align:left}
+.fix-card strong{font-size:13.5px}
+.fix-card ol{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.5;color:var(--text)}
+.fix-card li+li{margin-top:4px}

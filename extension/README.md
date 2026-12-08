@@ -51,6 +51,17 @@ Dibuka dari scene terakhir ("Ada pintu rahasia di sini") atau dari scene pertama
 
 Member juga bisa memilih paket atau merakit sendiri (Frontend, Database, layar langsung) di scene **Mau dibangun dengan cara apa?**, lalu melihat skalabilitasnya. Pilihan dan angka kuotanya ada di `stack-kit.js`. Rakitan itu masuk ke prompt PRD, Stitch, dan build. Setelah dua file jadi, `pathOf()` menyusun jalur pemasangannya, dan `composeKode()` membuat satu Kode.gs berisi semua penghubung. Rancangannya: `docs/superpowers/specs/2026-12-07-rakit-stack-design.md`.
 
+## Cek keamanan dan "Ada masalah?"
+
+- **Aplikasimu sudah aman?** muncul setelah dua file dimasukkan, dan dari koleksi lewat **Sudah aman?**. `checkSafety()` di `safety-kit.js` membaca pola kode (hash, salt, sesi, batas login, hak akses, fungsi yang terbuka, kunci rahasia, isian, lock). Hasilnya tidak pernah menahan **Lanjut**. Aturan yang sama masuk ke prompt build (`SAFE_BUILD`).
+- **Ada masalah?** menjelaskan pesan error umum (`ERRORS`) tanpa AI. Bila perlu, pertanyaan ke AI membawa baris kode yang error.
+- File yang diunduh untuk dilampirkan ke AI disamarkan kunci rahasianya (`maskSecrets()`).
+- **Pasang kode baru** (`pb-*`) memperbarui aplikasi yang sudah online sesuai gerbang yang sudah dilewati.
+
+Rancangannya: `docs/superpowers/specs/2026-12-08-keamanan-design.md`.
+
+## File gerbang lanjutan
+
 Scene dan pembaca aplikasi ada di `app-upgrade.js`, tampilannya di `upgrade-panel.js`, SQL dan kode Supabase di `supabase-kit.js`, sisanya (Firebase, Cloudflare, kontrak hybrid) di `hybrid-kit.js`. Koleksi aplikasi tersimpan di `chrome.storage.local` (`apps_v1`).
 
 ## Tab platform (Gemini · ChatGPT · Claude)

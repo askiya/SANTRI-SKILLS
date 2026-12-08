@@ -190,7 +190,8 @@ function composeKode(app, { sb = gateDone(app, 'sb') || methodParts(app.data.met
   const native = Boolean(d.method);
   let kode = stripSupabaseBlock(app.kodeGs);
   if (sb) kode = mergeSupabase(kode, d.databaseGs || '', { ref: supabaseRef(d.sbProject), key: d.sbKey, spreadsheetId: sheetIdOf(d.sheetUrl) }).trimEnd();
-  if (!native) return `${kode}\n`;
+  // Aplikasi yang sudah pindah resmi: kolom baru dibuat lewat fungsi ini. Selama masa percobaan fungsinya tidak boleh ada.
+  if (!native) return gateDone(app, 'sb') ? `${kode}\n\n${BRIDGE_START}\n// Jalankan sekali setelah kode diperbarui. Aman diulang.\nfunction siapkanAplikasi() {\n  siapkanSupabase_();\n  console.log('APLIKASI SIAP. Kembali ke Santri Skills.');\n}\n` : `${kode}\n`;
   const siap = [methodParts(d.method).includes('sb') && '  siapkanSupabase_();', /^function\s+setupDatabase\s*\(/m.test(app.kodeGs) && '  setupDatabase();', liveOf(app) && '  santriSinyal_();'].filter(Boolean).join('\n');
   return `${kode}\n\n${BRIDGE_START}\n${buildBridgeGs(readGasApp(app).fns, liveOf(app))}
 // Jalankan sekali dari editor. Aman diulang.
@@ -261,7 +262,19 @@ function methodProblems(method, kode, index) {
   return problems.filter(Boolean);
 }
 
+/** Masalah bila kode baru dipasang ke aplikasi yang sudah melewati beberapa gerbang. */
+function updateProblems(app) {
+  const d = app.data;
+  if (!app.kodeGs || !app.indexHtml) return [];
+  if (d.method) return methodProblems(d.method, app.kodeGs, app.indexHtml);
+  return [
+    d.hpDone && readGasApp(app).problems.hp,
+    ...(gateDone(app, 'sb') ? checkDatabaseGs(d.databaseGs, app.kodeGs).problems : []),
+    ...(gateDone(app, 'live') ? checkLiveJs(d.liveJs, app.kodeGs).problems : []),
+  ].filter(Boolean);
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { liveDbUrl, liveRules, LIVE_END, nameList, checkLiveJs, livePrompt, fixPrompt, siteUrl, liveOf, checkCacheList, cachePrompt, cacheListOf, cfSite, buildCfWorker, buildSiteFiles, composeKode, methodBrief, methodProblems };
+  module.exports = { updateProblems, liveDbUrl, liveRules, LIVE_END, nameList, checkLiveJs, livePrompt, fixPrompt, siteUrl, liveOf, checkCacheList, cachePrompt, cacheListOf, cfSite, buildCfWorker, buildSiteFiles, composeKode, methodBrief, methodProblems };
   Object.assign(globalThis, module.exports);
 }

@@ -46,6 +46,9 @@ const SCENE_ART = {
     ${[[54, 32], [103, 32], [152, 32], [54, 61], [103, 61], [54, 90], [152, 90]].map(([x, y], i) => artLine(x, y, 34, i + 1, i < 3 ? 'a-good' : 'a-dim')).join('')}`,
   live: () => `${ART_WINDOW}
     <rect class="a-track" x="88" y="70" width="64" height="36" rx="18"/><circle class="a-knob" cx="106" cy="88" r="13"/>`,
+  shield: () => `
+    <path class="a-face" d="M120 14l50 18v40c0 34-22 58-50 70-28-12-50-36-50-70V32z"/><path class="a-accent a-glow" d="M120 28l37 13v31c0 26-16 44-37 54-21-10-37-28-37-54V41z"/>
+    <g class="a-pop" style="--i:3"><rect class="a-card" x="99" y="70" width="42" height="34" rx="8"/><path style="fill:none;stroke:#fff;stroke-width:4" d="M108 70V60a12 12 0 0 1 24 0v10"/><circle class="a-good" cx="120" cy="87" r="5"/></g>`,
   // Gerbang lanjutan.
   // Tiga lapis rakitan: frontend, backend, database.
   stack: () => ['a-blue', 'a-accent', 'a-good'].map((c, i) => `<g class="a-drop" style="--i:${4 - i * 2}"><rect class="a-card" x="62" y="${22 + i * 40}" width="116" height="32" rx="10"/><rect class="${c}" x="72" y="${31 + i * 40}" width="14" height="14" rx="4"/></g>${artLine(96, 35 + i * 40, 62 - i * 10, 5 + i)}`).join(''),

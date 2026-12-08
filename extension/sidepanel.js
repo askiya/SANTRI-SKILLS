@@ -852,8 +852,38 @@
   // Scene yang tampil bisa milik alur dasar (bwState) atau gerbang lanjutan (upgrade).
   const anyScene = (id) => upgradeSceneById(id) || sceneById(id);
   const sceneNow = () => anyScene(upgrade.sceneId() || bwState.scene);
-  const NEW_HYBRID = 'mulai-hybrid'; // dari scene file ke jalur pemasangan sesuai metode
-  const besideScene = (id, dir) => (id === 'files' && dir > 0 && bwState.method !== 'dasar' ? NEW_HYBRID : upgradeSceneById(id) ? upgrade.neighbor(id, dir) || bwState.scene : neighborScene(id, dir, bwState));
+  /** Kembali ke scene tempat tombol "Ada masalah?" diklik. */
+  function leaveTrouble() {
+    const from = bwState.troubleFrom || { basic: BASIC_SCENES[0].id, up: '' };
+    bwState.scene = from.basic;
+    return upgradeSceneById(from.up) ? from.up : from.basic;
+  }
+  async function openTrouble() {
+    bwState.troubleFrom = { basic: bwState.scene, up: upgrade.sceneId() };
+    bwState.trouble = '';
+    await goScene('masalah', 1);
+  }
+  /** Aplikasi dan kode yang sedang dibahas di scene "Ada masalah?". */
+  function troubleApp() {
+    const up = upgradeSceneById(bwState.troubleFrom?.up);
+    const a = up ? upgrade.app() : null;
+    return { scene: up || sceneById(bwState.troubleFrom?.basic), name: a ? a.name : bwState.appIdea, kodeGs: a ? a.kodeGs : up ? '' : cleanCodeFence(bwState.kodeGs), indexHtml: a ? a.indexHtml : up ? '' : cleanCodeFence(bwState.indexHtml) };
+  }
+  function troubleAnswer() {
+    const text = bwState.trouble.trim();
+    const hit = explainError(text);
+    const t = troubleApp();
+    const attach = Boolean(text.length > 3 && (!hit || hit.kode) && t.kodeGs && t.indexHtml);
+    return { hit, attach, ...t, text };
+  }
+  function troubleView() {
+    const { hit, attach, text } = troubleAnswer();
+    return `${hit ? `<div class="fix-card"><strong>${esc(hit.title)}</strong><ol>${hit.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>` : text.length > 3 ? '<p class="scene-note">Pesan ini belum ada di daftar. Tanya AI supaya dicek bersama kodenya.</p>' : ''}
+      ${attach ? '<p class="scene-note">Kode.gs dan Index.html ikut terunduh saat bertanya. Lampirkan di chat-nya.</p>' : ''}`;
+  }
+
+  const NEW_HYBRID = 'mulai-hybrid'; // dari scene keamanan ke jalur pemasangan sesuai metode
+  const besideScene = (id, dir) => (id === 'masalah' ? leaveTrouble() : id === 'aman' && dir > 0 && bwState.method !== 'dasar' ? NEW_HYBRID : upgradeSceneById(id) ? upgrade.neighbor(id, dir) || bwState.scene : neighborScene(id, dir, bwState));
   function setScene(id) {
     if (!upgrade.setScene(id)) bwState.scene = sceneById(id).id;
   }
@@ -899,10 +929,10 @@
     const first = sc.id === BASIC_SCENES[0].id;
     back.style.visibility = first && !flowScene ? 'hidden' : 'visible';
     sc.id === 'done' || sc.nav === false ? hide(next) : show(next);
-    first || flowScene || sc.track ? hide(reset) : show(reset);
+    first || flowScene || sc.track || sc.id === 'masalah' ? hide(reset) : show(reset);
     const urlOk = urlCheck().ok;
     let ready = sc.skill && sc.track ? sceneInstalled || bwState[sc.bypass] : sc.track ? upgrade.ready(sc) : sceneReady(bwState, sc.id, { installed: sceneInstalled, urlOk });
-    if (sc.id === 'files' && hybridProblems().length) ready = false;
+    if ((sc.id === 'files' && hybridProblems().length) || (sc.id === 'aman' && basicGaps().length)) ready = false;
     next.textContent = sc.skill && !ready ? 'Sudah terpasang' : sc.next || 'Lanjut';
     ready ? next.classList.add('is-ready') : next.classList.remove('is-ready');
   }
@@ -956,8 +986,26 @@
   const quietBtn = (attr, label) => `<button type="button" class="scene-quiet" ${attr}>${label}</button>`;
   const pairs = (rows) => rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   const scaleTable = (stack) => `<dl class="stack-parts">${pairs(stackRows(stack))}</dl><dl class="stack-scale">${pairs(scaleOf(stack).rows)}</dl>`;
+  /** `sent`: yang muncul setelah prompt perbaikan dikirim. */
+  function safetyView(rows, { fix, sent }) {
+    const needed = rows.filter(r => r.state !== 'tidak').length;
+    const have = rows.filter(r => r.state === 'ada').length;
+    const bad = safetyGaps(rows).length;
+    return `<p class="${bad ? 'safe-sum' : 'scene-ok'}">${have} dari ${needed} pengaman ditemukan</p>${bad ? fix + sent : ''}
+      <div class="safe-list">${rows.map(r => `<details class="is-${r.state}"><summary><b>${r.title}</b><em>${SAFE_TAGS[r.state]}</em></summary><p>${r.tell}</p>${r.note ? `<p class="safe-note">${esc(r.note)}</p>` : ''}</details>`).join('')}</div>
+      <p class="scene-note">Dicek dari pola kodenya, jadi bukan jaminan 100% aman.</p>`;
+  }
+  /** Unduh kode untuk dilampirkan (kunci rahasianya disamarkan), lalu isi prompt di AI. */
+  async function sendCode(prompt, files) {
+    const names = { kodeGs: 'Kode.gs.txt', indexHtml: 'Index.html.txt', databaseGs: 'Database.gs.txt' };
+    for (const [key, text] of Object.entries(files)) {
+      saveBytes(new TextEncoder().encode(maskSecrets(key === 'kodeGs' ? stripSupabaseBlock(cleanCodeFence(text)) : text, key !== 'indexHtml')), names[key], 'text/plain');
+    }
+    await sendPromptToAiTab(bwState.ai.build, prompt, 'Prompt');
+  }
   const upgrade = createUpgradePanel({
-    $, esc, mainBtn, quietBtn, showNotice, saveBytes, scaleTable,
+    $, esc, mainBtn, quietBtn, showNotice, saveBytes, scaleTable, safetyView, sendCode,
+    trouble: openTrouble,
     basic: () => bwState,
     go: goScene,
     next: nextScene,
@@ -969,6 +1017,12 @@
     // Tab baru, supaya tab Apps Script atau GitHub milik member tidak tertimpa.
     openTab: (url) => url && chrome.tabs.create({ url, active: true }),
   });
+  const troubleLink = () => quietBtn('data-bw-trouble="1"', 'Ada masalah?');
+  const codeDrop = () => `
+        <div id="bw-g6-drop" class="wf-dropzone" tabindex="0" role="button" aria-label="Pilih atau tarik file Kode.gs, Index.html, atau ZIP">
+          <input id="bw-g6-file" type="file" accept=".gs,.js,.html,.htm,.zip,.txt" multiple class="hidden">
+          <strong>Tarik file ke sini</strong><span>atau klik untuk memilih</span>
+        </div>`;
   const pasteBox = (key, label, placeholder, upload) => `
     <textarea class="bw-textarea" data-bw-field="${key}" aria-label="${label}" placeholder="${placeholder}">${esc(bwState[key])}</textarea>
     ${upload ? quietBtn(`data-bw-upload="${key}"`, 'Pilih file .md atau .txt') : ''}`;
@@ -1043,11 +1097,7 @@
         const check = inspectSantrimanFiles(bwState.kodeGs, bwState.indexHtml);
         const wrong = hybridProblems();
         const badge = (ok, name) => `<span class="${ok ? 'bw-badge-ok' : 'bw-badge-warn'}">${ok ? `✓ ${name}` : `${name} belum ada`}</span>`;
-        return `
-        <div id="bw-g6-drop" class="wf-dropzone" tabindex="0" role="button" aria-label="Pilih atau tarik file Kode.gs, Index.html, atau ZIP">
-          <input id="bw-g6-file" type="file" accept=".gs,.js,.html,.htm,.zip,.txt" multiple class="hidden">
-          <strong>Tarik file ke sini</strong><span>atau klik untuk memilih</span>
-        </div>
+        return `${codeDrop()}
         <div class="bw-checks">${badge(check.kodeChecks.present, 'Kode.gs')}${badge(check.indexChecks.present, 'Index.html')}</div>
         ${check.kodeChecks.present && check.indexChecks.present && check.warnings.length ? `<p class="scene-note is-warn">${esc(check.warnings.join(' '))}</p>` : ''}
         ${wrong.length ? `<p class="scene-note is-warn">${esc(wrong.join(' '))}</p>${mainBtn('data-bw-send="fix-hybrid"', `Minta ${esc(aiLabelOf(bwState.ai.build))} memperbaiki`)}` : ''}
@@ -1055,15 +1105,27 @@
           ${pasteBox('kodeGs', 'Isi Kode.gs', 'Isi Kode.gs', false)}${pasteBox('indexHtml', 'Isi Index.html', 'Isi Index.html', false)}
         </details>`;
       }
+      case 'aman': return safetyView(checkSafety(cleanCodeFence(bwState.kodeGs), cleanCodeFence(bwState.indexHtml)), {
+        fix: mainBtn('data-bw-safe="1"', `Minta ${ai} memperbaiki`),
+        sent: bwState.safeSent ? `<p class="scene-note">Lampirkan dua file yang baru terunduh di ${ai}, lalu klik Kirim. Setelah selesai, masukkan hasilnya di sini.</p>${codeDrop()}` : '',
+      });
+      case 'masalah': {
+        const t = troubleApp();
+        return `<div class="bw-chips">${COMMON_TROUBLES.map(x => `<button type="button" class="bw-chip" data-bw-trouble-pick="${x}">${x}</button>`).join('')}</div>
+        <textarea class="bw-textarea" data-bw-field="trouble" aria-label="Pesan error atau masalahmu" placeholder="Contoh: TypeError: Cannot read properties of null">${esc(bwState.trouble)}</textarea>
+        <div id="trouble-answer" aria-live="polite">${troubleView()}</div>
+        ${mainBtn('data-bw-ask="1"', `Tanya ${ai}`)}${t.kodeGs && t.indexHtml ? quietBtn('data-bw-newcode="1"', 'Sudah dapat kode baru? Pasang di sini') : ''}`;
+      }
+      case 'deploy': return troubleLink();
       case 'sheet': return mainBtn('data-bw-sheets-open="https://sheets.new"', 'Buat Spreadsheet baru');
-      case 'paste-kode': return mainBtn('data-bw-copy="g6-kode"', 'Salin Kode.gs');
-      case 'paste-index': return mainBtn('data-bw-copy="g6-index"', 'Salin Index.html') + quietBtn('data-bw-copy="g6-index-name"', 'Salin nama “Index”');
-      case 'url': return `<input type="url" class="scene-input" data-bw-field="gasExecUrl" aria-label="URL aplikasi" value="${esc(bwState.gasExecUrl)}" placeholder="https://script.google.com/macros/s/.../exec">`;
+      case 'paste-kode': return mainBtn('data-bw-copy="g6-kode"', 'Salin Kode.gs') + troubleLink();
+      case 'paste-index': return mainBtn('data-bw-copy="g6-index"', 'Salin Index.html') + quietBtn('data-bw-copy="g6-index-name"', 'Salin nama “Index”') + troubleLink();
+      case 'url': return `<input type="url" class="scene-input" data-bw-field="gasExecUrl" aria-label="URL aplikasi" value="${esc(bwState.gasExecUrl)}" placeholder="https://script.google.com/macros/s/.../exec">${troubleLink()}`;
       case 'done': {
         const url = urlCheck();
         return `<p class="scene-ok">${esc(bwState.appIdea || 'Web app Santriverse')}</p>
         ${url.ok ? mainBtn(`data-bw-open-url="${esc(url.clean)}"`, 'Buka aplikasimu') : ''}
-        <div class="scene-links">${url.ok ? quietBtn('data-up="door"', 'Ada pintu rahasia di sini') : ''}${quietBtn('data-bw-new-quest="1"', 'Bikin aplikasi lagi')}${quietBtn('data-bw-open-catalog="1"', 'Lihat semua skill')}</div>`;
+        <div class="scene-links">${url.ok ? quietBtn('data-up="door"', 'Ada pintu rahasia di sini') : ''}${quietBtn('data-bw-new-quest="1"', 'Bikin aplikasi lagi')}${troubleLink()}${quietBtn('data-bw-open-catalog="1"', 'Lihat semua skill')}</div>`;
       }
       default: return '';
     }
@@ -1109,6 +1171,8 @@
 
   const hybridProblems = () => methodProblems(bwState.method, cleanCodeFence(bwState.kodeGs), cleanCodeFence(bwState.indexHtml));
 
+  const basicGaps = () => safetyGaps(checkSafety(cleanCodeFence(bwState.kodeGs), cleanCodeFence(bwState.indexHtml)));
+
   function promptForBasicAction(key) {
     if (key === 'fix-hybrid') return { ai: bwState.ai.build, text: fixPrompt('Kode.gs dan Index.html', hybridProblems(), ' Ikuti KONTRAK HYBRID di awal chat.'), label: 'Prompt perbaikan' };
     if (key === 'prd-init') return { ai: bwState.ai.prd, text: buildGate2PrdPrompt(bwState), label: 'Prompt ARCHON' };
@@ -1128,7 +1192,7 @@
   async function handleGate6Files(fileList) {
     let loaded = 0;
     for (const file of Array.from(fileList || [])) {
-      const lower = file.name.toLowerCase();
+      const lower = file.name.toLowerCase().replace(/(\.(?:gs|js|html?))\.txt$/, '$1');
       if (lower.endsWith('.zip')) {
         try {
           const entries = await readZip(await file.arrayBuffer());
@@ -1149,6 +1213,14 @@
     }
     if (loaded) {
       saveBasicWizardState();
+      const bad = !inspectSantrimanFiles(bwState.kodeGs, bwState.indexHtml).ready || hybridProblems().length;
+      if (sceneNow().id === 'aman') {
+        if (bad) return goScene('files', -1); // catatannya ditampilkan di sana
+        await renderScene();
+        if (!basicGaps().length) completeScene();
+        return;
+      }
+      bwState.safeSent = false;
       await renderScene();
       // Ada peringatan? Biarkan terbaca dulu; member menekan Lanjut sendiri.
       const check = inspectSantrimanFiles(bwState.kodeGs, bwState.indexHtml);
@@ -1189,6 +1261,34 @@
       const inp = $('#bw-stage [data-bw-field="appIdea"]');
       if (inp) inp.value = bwState.appIdea;
       completeScene();
+      return;
+    }
+    if (e.target.closest('[data-bw-trouble]')) return openTrouble();
+    const pickBtn = e.target.closest('[data-bw-trouble-pick]');
+    if (pickBtn) {
+      bwState.trouble = pickBtn.dataset.bwTroublePick;
+      saveBasicWizardState();
+      await renderScene();
+      $(`#bw-stage [data-bw-trouble-pick="${bwState.trouble}"]`)?.focus?.();
+      return;
+    }
+    if (e.target.closest('[data-bw-ask]')) {
+      const t = troubleAnswer();
+      const prompt = errorPrompt({ name: t.name, text: t.text, scene: t.scene, ai: aiLabelOf(bwState.ai.build), kode: t.kodeGs, attached: t.attach });
+      await (t.attach ? sendCode(prompt, { kodeGs: t.kodeGs, indexHtml: t.indexHtml }) : sendPromptToAiTab(bwState.ai.build, prompt, 'Pertanyaan'));
+      return;
+    }
+    if (e.target.closest('[data-bw-newcode]')) {
+      const to = leaveTrouble();
+      // Sudah online: pasang lewat jalur pembaruan. Belum: masukkan lagi filenya di alur dasar.
+      if (upgradeSceneById(to)) { setScene(to); return upgrade.updateNow(true); }
+      return urlCheck().ok ? upgrade.updateNow() : goScene('files', -1);
+    }
+    if (e.target.closest('[data-bw-safe]')) {
+      await sendCode(safetyPrompt(bwState.appIdea, basicGaps(), { hybrid: bwState.method !== 'dasar' }), { kodeGs: bwState.kodeGs, indexHtml: cleanCodeFence(bwState.indexHtml) });
+      bwState.safeSent = true;
+      saveBasicWizardState();
+      if (sceneNow().id === 'aman') await renderScene();
       return;
     }
     const methodBtn = e.target.closest('[data-bw-method]');
@@ -1345,6 +1445,7 @@
     if (!fld) return;
     bwState[fld.dataset.bwField] = fld.value;
     saveBasicWizardState();
+    if (fld.dataset.bwField === 'trouble') $('#trouble-answer').innerHTML = troubleView();
     const msg = $('#scene-need');
     if (msg) msg.textContent = fld.dataset.bwField === 'gasExecUrl' && fld.value ? urlCheck().error || '' : '';
     syncSceneNav();

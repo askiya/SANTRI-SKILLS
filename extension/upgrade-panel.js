@@ -65,7 +65,11 @@ function createUpgradePanel(ctx) {
   }
 
   const need = (id) => upgradeNeed(app(), id, { execOk: execOk(), databaseOk: id === 'sb-file' && databaseCheck().ok });
-  const ready = (sc) => !sc.confirm && !need(sc.id) && (!sc.done || Boolean(data()[sc.done]));
+  const ready = (sc) => !sc.confirm && !need(sc.id) && (sc.id !== 'up-aman' || !gaps().length) && (!sc.done || Boolean(data()[sc.done]));
+  const gaps = () => safetyGaps(checkSafety(app()?.kodeGs, app()?.indexHtml));
+  // Versi percobaan Supabase belum boleh diterapkan, jadi kode baru menunggu sampai gerbangnya selesai.
+  const trial = () => Boolean(data().sbKode && !data().sbDone);
+  const canUpdate = () => !trial() && (!data().method || data().baruDone);
   const neighbor = (id, dir) => upgradeNeighbor(id, dir, state.apps.some(a => a.name.trim()), app());
 
   /** Simpan aplikasi dari alur dasar ke koleksi. false hanya bila penyimpanan gagal. */
@@ -87,15 +91,22 @@ function createUpgradePanel(ctx) {
     const kodeGs = stripSupabaseBlock(cleanCodeFence(bw.kodeGs));
     const indexHtml = cleanCodeFence(bw.indexHtml);
     const id = state.apps.some(a => a.id === bw.appId) ? bw.appId : newApp().id;
+    const before = state.apps.find(x => x.id === id);
+    const oldSum = before && textSum(before.kodeGs + before.indexHtml);
     const a = upsertApp(state.apps, { id, name: bw.appIdea || 'Aplikasi saya', kodeGs, indexHtml, data: { basicSum: textSum(kodeGs + indexHtml) } });
     // Ganti metode setelah pernah masuk: jalurnya disusun ulang.
     if (a.data.method !== bw.method) Object.assign(a.data, { method: bw.method, baruAt: '', baruDone: false, front: '' });
+    const update = a.data.baruDone && oldSum !== textSum(a.kodeGs + a.indexHtml);
+    if (update) startUpdate(a);
     a.data.track = 'baru';
     a.data.liveKey ||= newSecret();
     state.activeId = bw.appId = a.id;
     if (!await save()) return '';
+    if (update) return 'pb-kode'; // sudah terpasang, cukup ganti kodenya
     return pathOf(a, 'baru').includes(a.data.baruAt) ? a.data.baruAt : pathOf(a, 'baru')[0];
   }
+
+  const startUpdate = (a) => Object.assign(a.data, { pbNew: false, pbKode: false, pbBridge: false, pbIndex: false, pbZip: false, pbMany: a.gsCount > 1 });
 
   // ── Isi scene ──────────────────────────────────────────────────────────────
   const field = (key, label, placeholder, type = 'url', value = data()[key]) =>
@@ -107,7 +118,7 @@ function createUpgradePanel(ctx) {
     </div>`;
   const area = (key, label, value) => `<textarea class="bw-textarea" data-up-field="${key}" aria-label="${label}" placeholder="${label}">${esc(value || '')}</textarea>`;
   const notYet = '<p class="scene-note is-warn">Jangan terapkan Versi baru dulu. Data baru dari pelanggan bisa hilang saat pindah resmi.</p>';
-  const help = () => quietBtn('data-up="help"', 'Bingung?');
+  const help = () => quietBtn('data-up="help"', 'Ada masalah?');
   const siteHosts = () => Object.keys(FRONTS).filter(h => data().sites?.[h]);
   const again = (host) => (data().sites?.[host] ? `<p class="scene-note">Sudah punya proyeknya? ${FRONTS[host].update}</p>` : '');
   const links = (...items) => `<div class="scene-links">${items.join('')}</div>`;
@@ -154,7 +165,27 @@ function createUpgradePanel(ctx) {
           ${row(!r.problems.sb, 'Datanya bisa dipindah ke Supabase', r.problems.sb)}</ul>`;
       }
       case 'up-skala': return ctx.scaleTable(appStack(a));
-      case 'up-choose': return gateList() + links(quietBtn('data-up="scale"', 'Seberapa kuat aplikasiku sekarang?'), quietBtn('data-up="quiz"', 'Belum tahu? Pilihkan untukku'), d.method ? quietBtn('data-up="refresh"', d.baruDone ? 'Ada kode baru? Perbarui aplikasinya' : 'Lanjutkan pemasangan') : '');
+      case 'up-choose': return gateList() + quietBtn('data-up="quiz"', 'Belum tahu? Pilihkan untukku') + `<div class="up-tools">
+        <button type="button" class="bw-btn-sub" data-up="safe">Sudah aman?</button><button type="button" class="bw-btn-sub" data-up="scale">Seberapa kuat?</button>
+        ${d.method && !d.baruDone ? '<button type="button" class="bw-btn-sub" data-up="refresh">Lanjutkan pemasangan</button>' : `<button type="button" class="bw-btn-sub" data-up="update"${trial() ? ' disabled title="Selesaikan dulu Gerbang Supabase."' : ''}>Pasang kode baru</button>`}<button type="button" class="bw-btn-sub" data-up="help">Ada masalah?</button></div>`;
+      case 'up-aman': return ctx.safetyView(checkSafety(a?.kodeGs, a?.indexHtml), {
+        fix: mainBtn('data-up="askSafe"', `Minta ${ai} memperbaiki`),
+        sent: d.safeSent ? `<p class="scene-note">Lampirkan file yang baru terunduh di ${ai}, lalu klik Kirim.</p>${canUpdate() ? `<button type="button" class="bw-btn-sub" data-up="update">Pasang kode barunya</button>` : `<p class="scene-note is-warn">${trial() ? 'Selesaikan dulu Gerbang Supabase sebelum memasang kode baru.' : 'Selesaikan dulu pemasangan aplikasinya.'}</p>`}` : '',
+      });
+
+      case 'pb-files': {
+        const wrong = updateProblems(a);
+        return `${dropZone('Pilih atau tarik Kode.gs dan Index.html terbaru')}
+          ${d.sbDone && !d.method ? '<p class="scene-note">Kalau AI juga memberi Database.gs, masukkan sekalian.</p>' : ''}
+          ${wrong.length ? `<p class="scene-note is-warn">${esc(wrong.join(' '))}</p>${mainBtn('data-up="fixUpdate"', `Minta ${ai} memperbaiki`)}` : ''}
+          <details class="scene-more"><summary>Tempel manual</summary>${area('kodeGs', 'Isi Kode.gs', a?.kodeGs)}${area('indexHtml', 'Isi Index.html', a?.indexHtml)}</details>${help()}`;
+      }
+      case 'pb-kode': return mainBtn('data-up="copy" data-key="native" data-flag="pbKode"', 'Salin Kode.gs') + (d.pbMany ? '<p class="scene-note is-warn">Hapus file .gs lain selain Kode dan Jembatan, karena isinya sudah digabung di sini.</p>' : '') + links(quietBtn('data-up="tab" data-key="script"', 'Buka Apps Script'), help());
+      case 'pb-bridge': return mainBtn('data-up="copy" data-key="bridge" data-flag="pbBridge"', 'Salin isi Jembatan') + help();
+      case 'pb-index': return mainBtn('data-up="copy" data-key="index" data-flag="pbIndex"', 'Salin Index.html') + help();
+      case 'pb-run': return `<p class="scene-ok">Fungsi: ${esc(setupFn(a))}</p>${quietBtn('data-up="copy" data-key="fnSetup"', 'Salin nama fungsinya')}${help()}`;
+      case 'pb-deploy': return '<p class="scene-note">Kalau versi barunya bermasalah, pilih lagi versi lama di tempat yang sama.</p>' + help();
+      case 'pb-done': return `${mainBtn(`data-up="tab" data-key="${d.front ? 'site' : 'app'}"`, 'Buka aplikasimu')}${links(quietBtn('data-up="safe"', 'Cek keamanannya lagi'), help())}`;
       case 'up-q1': case 'up-q2': case 'up-q3': return `<div class="bw-actions-2">
         <button type="button" class="bw-btn-sub" data-up="answer" data-yes="1">Ya</button><button type="button" class="bw-btn-sub" data-up="answer">Tidak</button></div>`;
       case 'up-saran': {
@@ -205,7 +236,7 @@ function createUpgradePanel(ctx) {
       case 'lv-bridge': return `<p class="scene-ok">File: ${d.method ? 'Kode.gs' : 'Jembatan.gs'}</p>${mainBtn(`data-up="copy" data-key="${d.method ? 'native' : 'bridge'}" data-flag="lvBridge"`, 'Salin isi barunya')}${links(quietBtn('data-up="tab" data-key="script"', 'Buka Apps Script'), help())}`;
       case 'lv-run': return quietBtn('data-up="copy" data-key="fnLive"', 'Salin nama fungsinya') + help();
       case 'lv-deploy': return help();
-      case 'lv-upload': return siteHosts().map(h => mainBtn(`data-up="zip" data-key="${h}" data-open="1"`, `Unduh untuk ${FRONTS[h].short}`)).join('')
+      case 'lv-upload': case 'pb-upload': return siteHosts().map(h => mainBtn(`data-up="zip" data-key="${h}" data-open="1"`, `Unduh untuk ${FRONTS[h].short}`)).join('')
         + `<p class="scene-note">${siteHosts().map(h => FRONTS[h].update).join(' ')}</p>` + help();
       case 'lv-done': return '<p class="scene-note">Nyaman untuk kira-kira 20 layar yang terbuka bersamaan. Semua orang harus memakai alamat baru, bukan alamat /exec.</p>';
 
@@ -247,7 +278,6 @@ function createUpgradePanel(ctx) {
 
   // ── Aksi ───────────────────────────────────────────────────────────────────
   const aiId = () => ctx.basic().ai.build;
-  const aiName = () => BASIC_AI_TARGETS[aiId()].label;
 
   function copyText(key) {
     const a = app();
@@ -258,6 +288,8 @@ function createUpgradePanel(ctx) {
       case 'merged': return [composeKode(a, { sb: true }), 'Kode.gs baru', 'sbKode'];
       case 'native': return [composeKode(a), 'Kode.gs'];
       case 'cfSite': return [cfSite(data().cfUrl), 'Alamat aplikasi'];
+      case 'index': return [a.indexHtml, 'Index.html'];
+      case 'fnSetup': return [setupFn(a), 'Nama fungsi'];
       case 'fnLive': return ['nyalakanLive', 'Nama fungsi'];
       case 'fnReady': return ['siapkanAplikasi', 'Nama fungsi'];
       case 'fnMove': return ['pindahkanData', 'Nama fungsi'];
@@ -382,10 +414,9 @@ function createUpgradePanel(ctx) {
   /** Unduh file yang harus dilampirkan, lalu isi prompt di AI. */
   async function askAi(flag, prompt, files) {
     const from = state.scene;
-    for (const f of files) ctx.saveBytes(new TextEncoder().encode(f === 'kodeGs' ? stripSupabaseBlock(app().kodeGs) : app().indexHtml), f === 'kodeGs' ? 'Kode.gs.txt' : 'Index.html.txt', 'text/plain');
-    await ctx.send(aiId(), prompt, 'Prompt');
+    await ctx.sendCode(prompt, { ...Object.fromEntries(files.map(f => [f, app()[f]])) });
     await mark(flag);
-    if (state.scene === from) ctx.complete();
+    if (state.scene === from && from !== 'up-aman') ctx.complete();
   }
 
   const ACTIONS = {
@@ -430,13 +461,27 @@ function createUpgradePanel(ctx) {
       const at = data()[`${id}At`];
       await ctx.go(gateDone(app(), id) ? LAST_SCENE[id] : path.includes(at) ? at : path[0], 1);
     },
-    /** Aplikasi hybrid sejak awal: lanjutkan pemasangan, atau ulangi dari Kode.gs bila sudah pernah selesai. */
+    /** Aplikasi hybrid sejak awal: lanjutkan pemasangan. */
     async refresh() {
       const path = pathOf(app(), 'baru');
       data().track = 'baru';
-      await ctx.go(data().baruDone ? 'nw-kode' : path.includes(data().baruAt) ? data().baruAt : path[0], 1);
+      await ctx.go(path.includes(data().baruAt) ? data().baruAt : path[0], 1);
     },
     scale: () => ctx.go('up-skala', 1),
+    safe: () => { data().safeSent = false; return ctx.go('up-aman', 1); },
+    async askSafe() {
+      const d = data();
+      const database = Boolean(d.sbDone && !d.method);
+      await ctx.sendCode(safetyPrompt(app().name, gaps(), { database, hybrid: Boolean(d.method || d.hpDone) }), { kodeGs: app().kodeGs, indexHtml: app().indexHtml, ...(database && { databaseGs: d.databaseGs }) });
+      await mark('safeSent');
+      await ctx.render();
+    },
+    async update() {
+      if (!canUpdate()) return;
+      startUpdate(app());
+      await ctx.go('pb-files', 1);
+    },
+    fixUpdate: () => ctx.send(aiId(), fixPrompt('Kode.gs dan Index.html', updateProblems(app())), 'Prompt perbaikan'),
     async host(el) {
       data().hpFront = el.dataset.key;
       data()[ZIP_FLAG[el.dataset.key]] = false;
@@ -470,7 +515,7 @@ function createUpgradePanel(ctx) {
       ctx.saveBytes(writeZip(buildSiteFiles(app(), host, icons)), `${repoSlug(app().name)}-untuk-${host}.zip`);
       if (host !== 'github') await ctx.openTab((data().sites?.[host] && FRONTS[host].dash) || FRONTS[host].home);
       else if (el.dataset.open) await ctx.openTab(tabUrl('repo'));
-      await mark(state.scene === 'lv-upload' ? 'lvZip' : ZIP_FLAG[host]);
+      await mark({ 'lv-upload': 'lvZip', 'pb-upload': 'pbZip' }[state.scene] || ZIP_FLAG[host]);
     },
     async pages() { await ctx.openTab(tabUrl('pages')); await watchSite(SITE_POLL_MAX); },
     site: () => watchSite(1),
@@ -504,7 +549,7 @@ function createUpgradePanel(ctx) {
     askDatabase: () => askAi('sbSent', databasePrompt({ call: HYBRID_SKILL.commandByAi[aiId()], name: app().name }), ['kodeGs']),
     fixDatabase: () => ctx.send(aiId(), databaseFixPrompt(databaseCheck().problems), 'Prompt perbaikan'),
     continueAi: () => ctx.send(aiId(), 'lanjut', 'Perintah lanjut'),
-    help: () => ctx.send(aiId(), helpPrompt(upgradeSceneById(state.scene), app(), aiName()), 'Pertanyaan'),
+    help: () => ctx.trouble(),
   };
 
   async function takeFiles(list) {
@@ -528,15 +573,18 @@ function createUpgradePanel(ctx) {
       if (!gs) return ctx.showNotice('Pilih file Database.gs.', 'warn');
       data().databaseGs = cleanCodeFence(gs[1]);
     } else {
-      const gs = found.filter(([n]) => /\.(gs|js)(\.txt)?$/i.test(n) && !/^(jembatan|database)\b/i.test(n));
-      const pages = found.filter(([n]) => /\.html?$/i.test(n));
+      const gs = found.filter(([n]) => /\.(gs|js)(\.txt)?$/i.test(n) && !/^(jembatan|database|live)\b/i.test(n));
+      const db = state.scene === 'pb-files' && data().sbDone && !data().method && found.find(([n]) => /^database\b/i.test(n));
+      if (db) data().databaseGs = cleanCodeFence(db[1]);
+      const pages = found.filter(([n]) => /\.html?(\.txt)?$/i.test(n));
       const html = pages.find(([n]) => /^index/i.test(n)) || pages[0];
-      if (!gs.length && !html) return ctx.showNotice('Pilih Kode.gs dan Index.html.', 'warn');
+      if (!gs.length && !html && !db) return ctx.showNotice('Pilih Kode.gs dan Index.html.', 'warn');
       if (gs.length) {
         a.kodeGs = stripSupabaseBlock(gs.map(([, t]) => cleanCodeFence(t)).join('\n\n'));
         a.gsCount = gs.length;
       }
       if (html) a.indexHtml = cleanCodeFence(html[1]);
+      data().pbNew = true;
     }
     if (!await save()) return;
     await ctx.render();
@@ -579,6 +627,7 @@ function createUpgradePanel(ctx) {
     if (key in a) a[key] = key === 'kodeGs' ? stripSupabaseBlock(cleanCodeFence(value)) : key === 'indexHtml' ? cleanCodeFence(value) : key === 'execUrl' ? value.trim() : value;
     else a.data[key] = key === 'databaseGs' || key === 'liveJs' ? cleanCodeFence(value) : value.trim();
     if (key === 'kodeGs') a.gsCount = a.kodeGs ? 1 : 0;
+    if (key === 'kodeGs' || key === 'indexHtml') a.data.pbNew = true;
     // Alamat berubah: hasil cek lama tidak berlaku lagi.
     if (key === 'execUrl') a.data.bridgeOk = a.data.bridgeSkip = false;
     if (key === 'repo') a.data.siteOk = a.data.siteSkip = false;
@@ -592,7 +641,14 @@ function createUpgradePanel(ctx) {
     ctx.syncNav();
   });
 
-  return { startNew, load, setScene, sceneId: () => state.scene, need, ready, neighbor, body, art, keep };
+  /** Dipanggil dari scene "Ada masalah?" di alur dasar. */
+  async function updateNow(here = false) {
+    if ((!here && !await keep()) || !app()) return;
+    if (!canUpdate()) return ctx.showNotice('Selesaikan dulu gerbang yang sedang berjalan.', 'warn');
+    await ACTIONS.update();
+  }
+
+  return { app, updateNow, startNew, load, setScene, sceneId: () => state.scene, need, ready, neighbor, body, art, keep };
 }
 
 if (typeof module !== 'undefined') module.exports = { HYBRID_SKILL, createUpgradePanel };

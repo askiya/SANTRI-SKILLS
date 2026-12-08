@@ -2,7 +2,7 @@
 // Urutan scene = urutan BASIC_SCENES. Default AI hemat limit: Gemini -> Gemini -> Claude.
 'use strict';
 
-if (typeof module !== 'undefined') require('./stack-kit.js');
+if (typeof module !== 'undefined') { require('./stack-kit.js'); require('./safety-kit.js'); }
 
 const BASIC_AI_TARGETS = {
   gemini: { id: 'gemini', label: 'Gemini', url: 'https://gemini.google.com/app', host: 'gemini.google.com', hint: 'Hemat limit & Canvas' },
@@ -68,12 +68,15 @@ const BASIC_SCENES = [
   { id: 'acc-kode', art: 'code', stage: 'build', done: 'kodeAccDone', title: 'Tunggu Kode.gs selesai', text: 'Pastikan Frame Stitch ikut terkirim. Setelah {ai} selesai menulis Kode.gs, setujui supaya lanjut ke tampilan.' },
   { id: 'acc-index', art: 'screens', stage: 'build', done: 'indexAccDone', title: 'Cek tampilan aplikasinya', text: 'Lihat preview di {ai}. Kalau sudah cocok, setujui, lalu unduh Kode.gs dan Index.html.' },
   { id: 'files', art: 'files', title: 'Masukkan dua file hasilnya', text: 'Kode.gs dan Index.html akan dibersihkan dan dicek kelengkapannya.' },
+  { id: 'aman', art: 'shield', stage: 'build', title: 'Aplikasimu sudah aman?', text: 'Kodenya dicek di komputermu sendiri. Klik satu baris untuk melihat artinya.' },
   { id: 'sheet', art: 'sheet', done: 'sheetsOpened', title: 'Buat Google Spreadsheet', text: 'Spreadsheet ini menjadi tempat data aplikasimu.' },
   { id: 'paste-kode', art: 'code', title: 'Tempel Kode.gs', text: 'Di Spreadsheet, buka Ekstensi, lalu Apps Script. Hapus isi Kode.gs, tempel yang baru, lalu tekan Ctrl+S.' },
   { id: 'paste-index', art: 'code', title: 'Tempel Index.html', text: 'Klik tanda +, pilih HTML, dan beri nama Index. Hapus isinya, tempel yang baru, lalu tekan Ctrl+S.' },
   { id: 'deploy', art: 'live', title: 'Nyalakan aplikasinya', text: 'Jalankan fungsi setupDatabase dan beri izin. Lalu klik Terapkan, Deployment baru, Aplikasi web, dan pilih akses Siapa saja.' },
   { id: 'url', art: 'paste', title: 'Tempel alamat aplikasinya', text: 'Salin URL berakhiran /exec dari jendela deployment.' },
   { id: 'done', art: 'done', title: 'Aplikasimu sudah online', text: 'Dari ide sampai bisa dibuka siapa saja. Selamat!' },
+  // Di luar urutan: dibuka dari tombol "Ada masalah?", lalu kembali ke `troubleFrom`.
+  { id: 'masalah', art: 'chat', stage: 'build', nav: false, when: () => false, title: 'Ada masalah apa?', text: 'Tempel pesan error-nya, atau pilih yang paling mirip.' },
 ];
 
 // Progres versi lama disimpan sebagai angka scene 0–8.
@@ -143,6 +146,9 @@ function defaultBasicState() {
     indexAccDone: false,
     kodeGs: '',
     indexHtml: '',
+    safeSent: false,
+    trouble: '',
+    troubleFrom: null, // { basic, up }: scene alur dasar dan scene gerbang saat tombolnya diklik
     sheetsOpened: false,
     gasExecUrl: '',
   };
@@ -184,6 +190,9 @@ function normalizeBasicState(raw) {
     indexAccDone: Boolean(raw.indexAccDone),
     kodeGs: String(raw.kodeGs || ''),
     indexHtml: String(raw.indexHtml || ''),
+    safeSent: Boolean(raw.safeSent),
+    trouble: String(raw.trouble || ''),
+    troubleFrom: raw.troubleFrom && typeof raw.troubleFrom === 'object' ? { basic: sceneById(raw.troubleFrom.basic).id, up: String(raw.troubleFrom.up || '') } : null,
     sheetsOpened: Boolean(raw.sheetsOpened),
     gasExecUrl: String(raw.gasExecUrl || ''),
   };
@@ -309,6 +318,7 @@ function buildGate5ClaudePrompt(state) {
     );
   }
   if (st.method !== 'dasar') parts.push(methodBrief(st.method).build);
+  parts.push(SAFE_BUILD);
   parts.push('Mulai dari file pertama: Kode.gs utuh, lalu berhenti di gerbang ACC KODE.GS.');
   return parts.join('\n\n');
 }

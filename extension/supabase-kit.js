@@ -348,7 +348,7 @@ function sbPenjaga_() {
   try {
     ScriptApp.getProjectTriggers().forEach(function (p) { if (p.getHandlerFunction() === 'jagaSupabase') ScriptApp.deleteTrigger(p); });
     ScriptApp.newTrigger('jagaSupabase').timeBased().everyDays(1).atHour(3).create();
-    cadangkanSupabase();
+    cadangkanSupabase_();
   } catch (err) { console.warn('Cadangan otomatis belum aktif: ' + err.message); }
 }
 
@@ -408,7 +408,7 @@ function sbPindah_(resmi) {
     // Periksa semuanya dulu. Tidak ada yang ditulis bila masih ada masalah.
     var siap = TABEL_SUPABASE.map(function (t) { return { t: t, baris: sbBacaSheet_(ss, t, masalah, catatan) }; });
     if (masalah.length) {
-      throw new Error('BELUM DIPINDAHKAN. Ada ' + masalah.length + ' masalah:\n- ' + masalah.slice(0, 15).join('\n- ') + '\nSalin pesan ini, lalu klik "Bingung?" di Santri Skills.');
+      throw new Error('BELUM DIPINDAHKAN. Ada ' + masalah.length + ' masalah:\n- ' + masalah.slice(0, 15).join('\n- ') + '\nSalin pesan ini, lalu klik "Ada masalah?" di Santri Skills.');
     }
     catatan.forEach(function (c) { console.log(c); });
     var beda = [];
@@ -432,10 +432,15 @@ function sbPindah_(resmi) {
 // Setiap hari: menjaga proyek gratis tidak tertidur. Setiap Minggu: cadangan ke Google Drive.
 function jagaSupabase() {
   sbPanggil_([{ aksi: 'info' }]);
-  if (new Date().getDay() === 0) cadangkanSupabase();
+  // Pengunjung bisa memanggil fungsi tanpa garis bawah, jadi cadangan dibatasi sekali sehari.
+  var hari = new Date().toDateString();
+  var props = PropertiesService.getScriptProperties();
+  if (new Date().getDay() !== 0 || props.getProperty('SANTRI_DB_CADANGAN') === hari) return;
+  props.setProperty('SANTRI_DB_CADANGAN', hari);
+  cadangkanSupabase_();
 }
 
-function cadangkanSupabase() {
+function cadangkanSupabase_() {
   var props = PropertiesService.getScriptProperties();
   var folder = null;
   try { folder = DriveApp.getFolderById(props.getProperty('SANTRI_DB_FOLDER')); } catch (err) { folder = null; }

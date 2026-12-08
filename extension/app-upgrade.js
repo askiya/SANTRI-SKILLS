@@ -25,6 +25,18 @@ const UPGRADE_SCENES = [
 
   { id: 'up-skala', track: 'info', art: 'stack', next: 'Pilih gerbang', title: 'Seberapa kuat aplikasimu?', text: 'Angka ini untuk paket gratis. Kuotanya bisa berubah sewaktu-waktu.' },
 
+  { id: 'up-aman', track: 'aman', art: 'shield', stage: 'build', next: 'Pilih gerbang', title: 'Aplikasimu sudah aman?', text: 'Kodenya dicek di komputermu sendiri. Klik satu baris untuk melihat artinya.' },
+
+  // Memasang kode baru ke aplikasi yang sudah online. Scene yang tidak perlu dilewati oleh pathOf.
+  { id: 'pb-files', track: 'pb', art: 'files', stage: 'build', done: 'pbNew', title: 'Masukkan kode barunya', text: 'Pakai Kode.gs dan Index.html terbaru dari {ai}. Aplikasi yang sekarang tetap jalan.' },
+  { id: 'pb-kode', track: 'pb', art: 'code', done: 'pbKode', next: 'Sudah disimpan', title: 'Ganti isi Kode.gs', text: 'Di Apps Script, buka Kode.gs, hapus semua isinya, tempel yang baru, lalu tekan Ctrl+S.' },
+  { id: 'pb-bridge', track: 'pb', art: 'gas-add', done: 'pbBridge', next: 'Sudah disimpan', title: 'Ganti isi Jembatan', text: 'Buka file Jembatan, hapus semua isinya, tempel yang baru, lalu tekan Ctrl+S.' },
+  { id: 'pb-index', track: 'pb', art: 'code', done: 'pbIndex', next: 'Sudah disimpan', title: 'Ganti isi Index.html', text: 'Buka Index.html, hapus semua isinya, tempel yang baru, lalu tekan Ctrl+S.' },
+  { id: 'pb-run', track: 'pb', art: 'gas-run', confirm: true, next: 'Sudah dijalankan', title: 'Siapkan perubahannya', text: 'Pilih fungsi di bawah ini, klik Jalankan, dan beri izin bila diminta. Jangan dilewati, supaya pengunjung tidak melihat error izin.' },
+  { id: 'pb-deploy', track: 'pb', art: 'gas-deploy', confirm: true, next: 'Sudah diterapkan', title: 'Perbarui aplikasinya', text: `${UPDATE_DEPLOY} Alamatnya tetap sama.` },
+  { id: 'pb-upload', track: 'pb', art: 'upload', done: 'pbZip', next: 'Sudah diunggah', title: 'Unggah tampilan barunya', text: 'Unduh paketnya, lalu unggah ke tempat yang sama. File lama akan diganti.' },
+  { id: 'pb-done', track: 'pb', art: 'done', next: 'Selesai', title: 'Aplikasimu sudah diperbarui', text: 'Coba login dan simpan satu data untuk memastikan semuanya lancar.' },
+
   { id: 'up-q1', track: 'tanya', art: 'sheet', nav: false, title: 'Apakah datanya sudah puluhan ribu baris?', text: 'Lihat sheet yang paling panjang di Google Spreadsheet-mu.' },
   { id: 'up-q2', track: 'tanya', art: 'screens', nav: false, title: 'Perlu layar yang berubah sendiri?', text: 'Contohnya papan antrean atau pesanan dapur yang muncul tanpa dimuat ulang.' },
   { id: 'up-q3', track: 'tanya', art: 'live', nav: false, title: 'Pengunjungnya lebih dari 1.000 orang sehari?', text: 'Biasanya hanya terjadi di katalog atau halaman untuk umum.' },
@@ -113,6 +125,10 @@ function pathOf(app, track) {
   const bridge = d.method || d.hpDone ? [] : ['hp-file', 'hp-deploy'];
   const site = SITE_STEPS[frontOf(app, track)];
   if (track === 'hp') return [...bridge, 'hp-host', ...site, 'hp-done'];
+  if (track === 'pb') {
+    const skip = { 'pb-bridge': d.method || !d.hpDone, 'pb-index': d.method, 'pb-upload': !Object.values(d.sites || {}).some(Boolean) };
+    return ids('pb').filter(id => !skip[id]);
+  }
   if (track === 'ramai') return [...bridge, ...ids('ramai')];
   if (track !== 'baru') return ids(track);
   const parts = methodParts(d.method);
@@ -129,6 +145,13 @@ function pathOf(app, track) {
 function trackAt(app, id) {
   const now = app?.data?.track;
   return now && pathOf(app, now).includes(id) ? now : upgradeSceneById(id)?.track || '';
+}
+
+/** Fungsi yang dijalankan sekali dari editor setelah kode diperbarui. */
+function setupFn(app) {
+  if (app.data.method || gateDone(app, 'sb')) return 'siapkanAplikasi';
+  const names = [...app.kodeGs.matchAll(/^function\s+([A-Za-z$][\w$]*)\s*\(/gm)].map(m => m[1]).filter(n => !n.endsWith('_'));
+  return names.find(n => n === 'setupDatabase') || names.find(n => /^(?:setup|siapkan|init)/i.test(n)) || 'doGet';
 }
 
 const upgradeSceneById = (id) => UPGRADE_SCENES.find(s => s.id === id) || null;
@@ -423,6 +446,7 @@ function upgradeNeed(app, id, { execOk = false, databaseOk = false, kit = global
       if ((app?.name || '').trim().length < 2) return 'Tulis dulu nama aplikasinya.';
       return execOk ? '' : 'Tempel dulu alamat yang berakhiran /exec.';
     case 'up-files': return app?.kodeGs && app?.indexHtml ? '' : 'Masukkan dulu Kode.gs dan Index.html.';
+    case 'pb-files': return !app?.kodeGs || !app?.indexHtml ? 'Masukkan dulu Kode.gs dan Index.html.' : kit.updateProblems(app).length ? 'Perbaiki dulu catatan di atas.' : '';
     case 'hp-deploy': return d.bridgeOk || d.bridgeSkip ? '' : 'Klik Cek sambungan dulu.';
     case 'hp-repo': return parseRepo(d.repo) ? '' : 'Tempel dulu alamat repo GitHub-mu.';
     case 'hp-pages': return d.siteOk || d.siteSkip ? '' : 'Tunggu sampai alamatnya aktif.';
@@ -448,15 +472,6 @@ function upgradeNeed(app, id, { execOk = false, databaseOk = false, kit = global
   }
 }
 
-function helpPrompt(sc, app, ai = '') {
-  return [
-    `Saya pemula dan sedang mengikuti langkah "${sc.title.replace('{ai}', ai)}" untuk aplikasi Google Apps Script "${app?.name || 'saya'}".`,
-    `Petunjuk langkahnya: ${sc.text.replaceAll('{ai}', ai)}`,
-    'Bantu saya satu langkah kecil setiap kali, pakai bahasa sederhana, dan sebutkan tombol yang harus diklik. Jangan meminta password atau kunci rahasia.',
-    'Masalah saya (tulis pesan error atau lampirkan screenshot): ',
-  ].join('\n\n');
-}
-
 if (typeof module !== 'undefined') {
-  module.exports = { finishTrack, frontOf, appStack, pathOf, trackAt, GATES, UPGRADE_SCENES, LAST_SCENE, BRIDGE_PING, upgradeSceneById, upgradeNeighbor, newApp, normalizeUpgrade, upsertApp, textSum, gateDone, calledServerFunctions, readGasApp, suggestGate, buildBridgeGs, buildPwaIndex, buildPwaFiles, appColor, repoSlug, parseRepo, sheetIdOf, upgradeNeed, helpPrompt };
+  module.exports = { finishTrack, frontOf, appStack, pathOf, trackAt, GATES, UPGRADE_SCENES, LAST_SCENE, BRIDGE_PING, upgradeSceneById, upgradeNeighbor, newApp, normalizeUpgrade, upsertApp, textSum, gateDone, calledServerFunctions, readGasApp, suggestGate, buildBridgeGs, buildPwaIndex, buildPwaFiles, appColor, repoSlug, parseRepo, sheetIdOf, upgradeNeed, setupFn };
 }
