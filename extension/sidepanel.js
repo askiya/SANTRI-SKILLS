@@ -685,6 +685,9 @@
       showTutorial(type, id);
     }
     if (action === 'download') downloadItem(item, btn, btn.dataset.target || 'gemini');
+    if (action === 'copy-guide' && item) {
+      copyToClipboard(promptFor(item, card?.dataset.platform || 'gemini', Number(btn.dataset.index) || 0), 'Contoh perintah');
+    }
   });
 
   // ── Tutorial (manual fallback) ────────────────────────────────────────────

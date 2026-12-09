@@ -376,7 +376,7 @@ test('buildWebSkillPacks packages modular folders and standalone ZIPs with valid
     fs.mkdirSync(path.join(skillDir, 'references'), { recursive: true });
     fs.writeFileSync(
       path.join(skillDir, 'SKILL.md'),
-      '---\nname: apps-script-demo\ndescription: Demo skill for Apps Script.\n---\n# Demo\n',
+      '---\nname: apps-script-demo\nversion: 2.3.4\nauthor: Santriverse\ndescription: Demo skill for Apps Script.\n---\n# Demo\n',
       'utf8'
     );
     fs.writeFileSync(path.join(skillDir, 'references', 'guide.md'), '# Guide\n', 'utf8');
@@ -407,7 +407,14 @@ test('buildWebSkillPacks packages modular folders and standalone ZIPs with valid
       const entries = await zipMod.readZip(bytes);
       const prepared = zipMod.prepareSkillPackage(entries);
       assert.equal(prepared.name, pkg.slug);
+      // The admin page only reads SKILL.md at the ZIP root; Claude refuses a top-level version or author.
+      const md = entries.find(e => e.path === 'SKILL.md');
+      assert.ok(md, `SKILL.md must sit at the ZIP root: ${pkg.file}`);
+      const front = Buffer.from(md.bytes).toString('utf8').split('---')[1];
+      assert.ok(front.includes(`\nmetadata:\n  version: "${pkg.version}"\n`));
+      assert.doesNotMatch(front, /^(version|author):/m);
     }
+    assert.deepEqual(manifest.packages.map(p => p.version), ['2.3.4', '1.0.0']);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

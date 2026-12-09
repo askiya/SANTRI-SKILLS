@@ -61,6 +61,10 @@ function renderTabs(active, counts = {}) {
  * One card for one platform tab. item.status is that platform's status;
  * item.reported marks a status the member reported (no page detection).
  */
+// Browser: global from skill-guides.js. Node tests: require it.
+const guideHtml = typeof renderGuide === 'function' ? renderGuide
+  : typeof require === 'function' ? require('./skill-guides.js').renderGuide : () => '';
+
 function renderCard(item, platform = 'gemini') {
   item = { ...item, name: item.title || item.name, type: item.kind || item.type };
   if (!PLATFORMS[platform]) platform = 'gemini';
@@ -79,6 +83,7 @@ function renderCard(item, platform = 'gemini') {
     <span class="card-version">${esc(item.version || '')}</span>
   </div>
   <p class="card-desc" title="${esc(item.description)}">${esc(item.description)}</p>
+  ${isGem ? '' : guideHtml(item, platform)}
   <div class="card-footer">
     <span class="card-status status-${esc(line.cls)}">${esc(line.text)}</span>
     ${buttons}
