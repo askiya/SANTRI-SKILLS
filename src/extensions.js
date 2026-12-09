@@ -8,8 +8,8 @@ const EXTENSIONS = [
     id: 'santri-skills',
     name: 'Santri Skills',
     kind: 'Chrome extension',
-    version: '0.3.1',
-    tagline: 'Pasang Skill premium Santriverse ke Gemini dan ChatGPT dalam 2 klik, langsung dari side panel Chrome.',
+    version: '0.10.0',
+    tagline: 'Pasang Skill premium Santriverse ke Gemini, ChatGPT, dan Claude, lalu bangun aplikasimu langkah demi langkah dari side panel Chrome.',
     stores: [
       {
         label: 'Chrome Web Store',
@@ -21,7 +21,7 @@ const EXTENSIONS = [
       'Buka Chrome Web Store, klik Tambahkan ke Chrome.',
       'Pin ikon Santri Skills, lalu klik untuk membuka side panel.',
       'Hubungkan akun Premium melalui login resmi Santriverse.',
-      'Pilih Skill, lalu Pasang ke Gemini atau Pasang ke ChatGPT. Konfirmasi akhir (Buat / Instal Plugin) tetap kamu yang menekan.',
+      'Pilih Skill, lalu Pasang ke Gemini, ChatGPT, atau Claude. Konfirmasi akhir (Buat / Add plugin / Upload) tetap kamu yang menekan.',
     ],
   },
   {

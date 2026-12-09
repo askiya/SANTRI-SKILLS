@@ -47,6 +47,8 @@ test('catalog lists every official extension with https store links',()=>{
   assert.deepEqual(code.stores.map(s=>s.label),['Open VSX','VS Code Marketplace']);
   // The editor extension's catalog version follows its manifest.
   assert.equal(code.version,require('../ide-extension/package.json').version);
+  // So does the Chrome extension's.
+  assert.equal(EXTENSIONS.find(e=>e.id==='santri-skills').version,require('../extension/manifest.json').version);
 });
 
 test('only exact catalog store links are allowed out of the app',()=>{

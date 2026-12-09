@@ -53,6 +53,10 @@ FITUR
 • Pemasangan berbantu ke Gemini Skills, ChatGPT Plugins, dan Claude Skills
 • Setiap paket diverifikasi ukuran dan SHA-256 sebelum dipakai
 • Download ZIP manual tetap tersedia sebagai cadangan
+• Panduan di setiap Skill Apps Script: kapan dipakai, cocok untuk apa, apa yang disiapkan, dan contoh perintah siap salin
+• Alur bangun aplikasi langkah demi langkah, dari ide sampai aplikasi online
+• Gerbang lanjutan: pasang di HP, database Supabase, layar realtime, dan Cloudflare
+• Cek keamanan aplikasi dan bantuan saat ada masalah
 • Tema terang/gelap
 
 KHUSUS MEMBER PREMIUM
@@ -84,6 +88,10 @@ FEATURES
 • Assisted install to Gemini Skills, ChatGPT Plugins, and Claude Skills
 • Every package is verified by size and SHA-256 before use
 • Manual ZIP download as a fallback
+• A guide on every Apps Script Skill: when to use it, what it suits, what to prepare, and example prompts to copy
+• A step-by-step flow from app idea to a live app
+• Advanced gates: install on phones, Supabase database, realtime screens, and Cloudflare
+• An app safety check and help when something goes wrong
 • Light/dark theme
 
 PREMIUM MEMBERS ONLY
