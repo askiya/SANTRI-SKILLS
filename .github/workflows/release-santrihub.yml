@@ -134,7 +134,8 @@ jobs:
           if (Test-Path "$dir\SantriHub.exe") { throw 'Upgrade left SantriHub.exe behind' }
           $deadline = (Get-Date).AddSeconds(30)
           while (-not (& $apps).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-          if (-not (& $apps).Count) { throw 'SantriHub did not reopen after an upgrade from 0.2.x' }
+          $why = { Get-Content "$env:LOCALAPPDATA\SantriHub\santrihub.log" -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process -Filter "Name='node.exe' OR Name='msedge.exe'" | Format-List ProcessId, CommandLine }
+          if (-not (& $apps).Count) { & $why; throw 'SantriHub did not reopen after an upgrade from 0.2.x' }
           & $apps | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'SantriHub' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           Start-Sleep -Seconds 2
@@ -153,7 +154,7 @@ jobs:
           if (Test-Path $update) { throw 'In-app update: downloaded installer not removed' }
           $deadline = (Get-Date).AddSeconds(30)
           while (-not (& $apps).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-          if (-not (& $apps).Count) { Get-Content $updateLog; throw 'In-app update: SantriHub did not reopen' }
+          if (-not (& $apps).Count) { Get-Content $updateLog; & $why; throw 'In-app update: SantriHub did not reopen' }
           & $apps | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'SantriHub' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           Start-Sleep -Seconds 2
