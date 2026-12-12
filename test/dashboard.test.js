@@ -452,3 +452,29 @@ test('local import rejects traversal, malformed MCP, oversized scan, sensitive f
  const again=await (await call('/api/local/skills/preview',{source:path.dirname(sk)})).json();assert.equal((await call('/api/local/skills/install',{previewId:again.previewId,skillIds:['one']})).status,400,'existing folder never overwritten');
  const status=await (await fetch(new URL('/api/status?scope=global',`http://127.0.0.1:${new URL(ok.url).port}`))).json();assert.ok(status.skills.some(s=>s.id==='one'&&s.source==='local'));
 }));
+test('first login installs every catalog skill once into each detected agent folder',async()=>{
+ const vm=require('node:vm'),source=fs.readFileSync(path.join(__dirname,'../src/dashboard-ui.js'),'utf8');
+ const code=source.slice(source.indexOf("const AUTO_KEY="),source.indexOf('(async()=>{renderActivity()'));
+ const store={},calls=[],msgs=[];let fail=0;
+ const ctx={store,calls,msgs,agentsBusy:false,catalog:{skills:[{id:'a'},{id:'b'}]},
+  agents:[{id:'x',name:'X',detected:true,skillsDir:'/s'},{id:'y',name:'Y',detected:true,skillsDir:'/s'},{id:'z',name:'Z',detected:false,skillsDir:'/z'},{id:'w',name:'W',detected:true,skillsDir:'/w'}],
+  tourStorage:fn=>fn({getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v}}),show(){},$:()=>({}),
+  status:(t,e)=>msgs.push([t,!!e]),done:t=>msgs.push([t,false]),log(){},loadAgents:async()=>{},
+  post:async(url,body)=>{calls.push([url,body]);return{failed:fail-->0?[{id:'a'}]:[]}}};
+ vm.createContext(ctx);vm.runInContext(code,ctx);
+ fail=1;await vm.runInContext('autoInstallAll()',ctx);
+ assert.equal(calls.length,2,'one call per distinct folder, undetected agents skipped');
+ assert.equal(calls.map(c=>c[1].harness).join(),'x,w');assert.equal(JSON.stringify(calls[0][1]),JSON.stringify({harness:'x',enable:true,skills:['a','b']}));
+ assert.equal(store['santrihub-auto-installed'],undefined,'a failure leaves it to retry');assert.ok(msgs.at(-1)[1]);
+ await vm.runInContext('autoInstallAll()',ctx);assert.equal(calls.length,4);assert.ok(store['santrihub-auto-installed']);assert.match(msgs.at(-1)[0],/2 skill terpasang otomatis di X, W/);
+ await vm.runInContext('autoInstallAll()',ctx);assert.equal(calls.length,4,'only once');
+});
+test('prereqs: detector needs premium and a known jalur; install takes only known tool ids with CSRF',()=>fixture(async({base,post,login})=>{
+ assert.equal((await fetch(base+'/api/prereqs?jalur=appscript')).status,401);
+ const {csrf}=await (await post('/api/auth/callback',{state:await login(),ticket:'ticket_abc'})).json();
+ assert.equal((await fetch(base+'/api/prereqs?jalur=windows')).status,400);
+ const r=await (await fetch(base+'/api/prereqs?jalur=appscript')).json();
+ assert.deepEqual(r.tools.map(t=>t.id),['git','node','git-identity','clasp','clasp-login']);
+ assert.equal((await post('/api/prereqs/install',{id:'git'})).status,403,'no CSRF');
+ assert.equal((await post('/api/prereqs/install',{id:'rm -rf',_csrf:csrf})).status,400);
+}));

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/build-web-skill-packs.js — Package GAS MOD SKILLS APPSCRIPT (29 modular skills)
+// scripts/build-web-skill-packs.js — Package GAS MOD SKILLS APPSCRIPT (modular skills)
 // and KUMPULAN SKILLS (16 standalone ZIPs) into normalized, SHA-256 verified ZIPs + manifest.json
 // ready for upload to santriverse.my.id/admin/skills (compatible with Gemini, ChatGPT & Claude).
 'use strict';
@@ -16,7 +16,7 @@ const DEFAULT_GAS_SKILLS_DIR = path.join(WORKSPACE_ROOT, 'GAS MOD SKILLS APPSCRI
 const DEFAULT_KUMPULAN_DIR = path.join(WORKSPACE_ROOT, 'KUMPULAN SKILLS');
 const MONOREPO_SKILLS_DIR = path.join(WORKSPACE_ROOT, 'PEDOMAN MONOREPO', 'skills');
 // The other monorepo skills need a coding agent with a terminal.
-const MONOREPO_WEB_SKILLS = ['santriverse-ui-ux'];
+const MONOREPO_WEB_SKILLS = ['santriverse-ui-ux', 'santriverse-security-reliability'];
 const DEFAULT_OUT_DIR = path.join(REPO_ROOT, 'dist', 'web-skill-packs');
 
 function sha256Hex(bytes) {

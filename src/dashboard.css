@@ -2089,3 +2089,19 @@ html { scrollbar-gutter: stable; }
 
 /* Import preview: hint when a skill needs its scripts */
 .lib-note { margin: 6px 0 0; padding: 8px 10px; border: 1px solid rgb(234 179 8 / .35); border-radius: 10px; background: rgb(234 179 8 / .08); color: rgb(var(--ink)); font-size: 12px; line-height: 1.5; }
+
+/* ─ Kebutuhan komputer (Beranda) ─ */
+.prereq-box { display: grid; gap: 12px; padding: 16px; border: 1px solid rgb(var(--line)); border-radius: 18px; background: rgb(var(--panel)); }
+.prereq-jalur { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-xs); }
+.prereq-jalur .filter-chip { height: 32px; padding: 0 14px; border: 1px solid rgb(var(--line)); border-radius: 999px; background: none; color: rgb(var(--ink)); font-size: var(--fs-xs); }
+.prereq-jalur .filter-chip.on { border-color: rgb(var(--accent)); background: rgb(var(--accent) / .12); font-weight: 650; }
+.prereq-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.prereq-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid rgb(var(--line)); border-radius: 12px; }
+.prereq-mark { display: inline-grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; }
+.prereq-item.ok .prereq-mark { background: rgb(39 174 96 / .15); color: rgb(39 174 96); }
+.prereq-item.miss .prereq-mark { background: rgb(231 76 60 / .15); color: rgb(231 76 60); }
+.prereq-item.opt .prereq-mark { background: rgb(var(--line) / .6); color: rgb(var(--muted)); }
+.prereq-text { display: grid; gap: 2px; min-width: 0; font-size: var(--fs-sm, 13px); }
+.prereq-text small { color: rgb(var(--muted)); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.prereq-box > .home-create { justify-self: start; }
+.prereq-done { margin: 0; font-size: var(--fs-xs); color: rgb(var(--muted)); }

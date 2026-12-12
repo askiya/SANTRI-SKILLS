@@ -31,11 +31,12 @@ function parse(argv) {
       else flags[key] = true;
     }
   }
-  return { command: positional[0] || 'help', flags };
+  return { command: positional[0] || 'install', flags };
 }
 
 const help = () => `
 Penggunaan:
+  npx santriverse-skills               Install semua skill (sama dengan install)
   npx santriverse-skills install       Install Agent Skills ke Antigravity
   npx santriverse-skills update        Download dan pasang versi terbaru
   npx santriverse-skills list          Daftar skill dari semua repo
@@ -49,6 +50,7 @@ Penggunaan:
 Opsi:
   --scope=project|global               Target instalasi (default: tanya)
   --sources=appscript,monorepo         Pilih sumber (default: semua)
+  --jalur=appscript|monorepo|lewati    Alat komputer yang dicek & dipasang (default: tebak dari folder, lalu tanya)
   --yes                                Non-interaktif; default project
   --force                              Timpa folder skill yang sudah ada
   --help, --version
@@ -87,6 +89,7 @@ async function showList(flags) {
 
 async function runInstall(flags, update = false) {
   const scope = await chooseScope(flags);
+  const jalur = update ? 'lewati' : await chooseJalur(flags);
   console.log(c.dim(`  Download ${update ? 'update' : 'skills'} dari GitHub...`));
   const groups = await loadCatalog(sourceIds(flags), { refresh: true });
   const skills = groups.flatMap((g) => g.skills);
@@ -96,6 +99,38 @@ async function runInstall(flags, update = false) {
   for (const target of targets) console.log(`    ${c.dim(target)}`);
   for (const item of result.skipped) console.log(`  ${c.orange('!')} Lewati ${item.id}: ${item.reason}`);
   console.log(`\n  ${c.bold('Reload Antigravity, lalu buka Skills untuk memverifikasi.')}\n`);
+  await runPrereqs(jalur);
+}
+
+// Jalur from --jalur, else the project folder's signals, else ask. null = only what every jalur needs.
+async function chooseJalur(flags) {
+  const { JALUR } = require('../src/prereqs');
+  if (flags.jalur === 'lewati') return 'lewati';
+  if (flags.jalur !== undefined) {
+    if (!JALUR.includes(flags.jalur)) throw new Error('--jalur harus appscript, monorepo, atau lewati');
+    return flags.jalur;
+  }
+  const guess = require('../src/hub').detectProject(process.cwd()).paket[0];
+  if (guess || flags.yes) return guess || null;
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const answer = (await rl.question('  Jalur proyek? [1] Apps Script  [2] Monorepo  [3] lewati cek alat  (default 1): ')).trim();
+  rl.close();
+  return answer === '3' ? 'lewati' : answer === '2' ? 'monorepo' : 'appscript';
+}
+
+async function runPrereqs(jalur) {
+  if (jalur === 'lewati') return;
+  const { detect, install, installable } = require('../src/prereqs');
+  console.log(c.bold(`  Kebutuhan komputer${jalur ? ` (jalur ${jalur})` : ''}:`));
+  const status = detect(jalur);
+  for (const t of status) console.log(`  ${t.ok ? c.green('✓') : t.optional ? c.dim('○') : c.red('✗')} ${t.name}`);
+  for (const t of installable(status)) {
+    console.log(c.dim(`  Memasang ${t.name}…`));
+    const r = await install(t.id);
+    console.log(r.ok ? `  ${c.green('✓')} ${t.name} terpasang.` : `  ${c.orange('!')} ${t.name}: ${r.error || `pasang manual: ${r.manual}`}`);
+  }
+  for (const t of status.filter((x) => !x.ok && (x.how === 'manual' || x.optional))) console.log(`  ${c.orange('→')} ${t.name}${t.optional ? ' (opsional)' : ''}: ${t.hint}`);
+  console.log(`\n  ${c.dim('Alat baru terbaca setelah terminal & AI agent dibuka ulang.')}\n`);
 }
 
 async function runMcpInstall(flags) {

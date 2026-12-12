@@ -419,3 +419,15 @@ test('buildWebSkillPacks packages modular folders and standalone ZIPs with valid
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('7-fase calls a Santriverse skill in every prompt for each AI and ends with a deploy step', () => {
+  const wf = workflows.getWorkflowById('santriverse-7-fase');
+  const calls = { gemini: /^\/apps-script-[a-z-]+ /, chatgpt: /^@Apps Script [A-Za-z ]+ /, claude: /^Gunakan skill apps-script-[a-z-]+\. / };
+  for (const [ai, call] of Object.entries(calls)) {
+    const d = workflows.computeDerivedVars({ aiPlatform: ai, appName: 'Absensi' });
+    for (const st of wf.stages) for (const s of st.steps) if (s.copyTpl) assert.match(workflows.fillTemplate(s.copyTpl, d), call, `${ai}/${s.id}`);
+  }
+  const last = wf.stages[wf.stages.length - 1];
+  assert.match(last.title, /Deploy/);
+  assert.ok(last.steps.some((s) => /\/exec/.test(s.desc) && workflows.isAllowedWorkflowUrl(s.openUrl)), 'deploy step opens Apps Script and checks /exec');
+});

@@ -8,6 +8,10 @@ const WORKFLOW_AI_URLS = {
   claude: 'https://claude.ai/new',
 };
 
+// Santriverse Apps Script skills the 7-fase workflow calls, in phase order.
+const FASE_SKILLS = ['apps-script-prd', 'apps-script-ui-ux', 'apps-script-web-app', 'apps-script-security',
+  'apps-script-security-reliability', 'apps-script-testing', 'apps-script-clasp-deployment'];
+
 const BUSINESS_MODULES = {
   'spp-payment': {
     label: 'Tagihan SPP & Payment Gateway (Midtrans / Xendit)',
@@ -209,8 +213,14 @@ function computeDerivedVars(rawVars = {}) {
     ? `https://github.com/${ghUser}/${ghRepo}/settings/pages`
     : 'https://github.com/';
 
+  // {{s_apps_script_prd}} etc.: how this AI calls each 7-fase skill (same as skill-guides.js callFor; ZIP titles are the title-cased slug).
+  const skillCalls = Object.fromEntries(FASE_SKILLS.map((slug) => [`s_${slug.replace(/-/g, '_')}`,
+    aiPlatform === 'chatgpt' ? '@' + slug.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
+      : aiPlatform === 'claude' ? `Gunakan skill ${slug}.` : '/' + slug]));
+
   const derived = {
     ...v,
+    ...skillCalls,
     appName,
     ghUser: ghUser || 'USERNAME_GITHUB',
     ghRepo: ghRepo || 'nama-repo-app',
@@ -396,7 +406,7 @@ const WORKFLOWS = [
     title: 'Bangun App 7 Fase Santriverse (AI)',
     badge: '7 Fase',
     duration: '20–40 mnt',
-    summary: 'Panduan 1-klik menggerakkan Gemini, ChatGPT, atau Claude melewati 7 fase resmi Santriverse (PRD → UI Anti-Slop → Build → Audit → Deploy).',
+    summary: 'Panduan 1-klik menggerakkan Gemini, ChatGPT, atau Claude melewati 7 fase resmi Santriverse dengan skill Apps Script Santriverse di setiap fase (PRD → UI Anti-Slop → Build → Keamanan & Keandalan → Tes → Deploy).',
     hasFileStation: false,
     fields: [
       { key: 'appName', label: 'Nama / Ide Aplikasi', placeholder: 'Contoh: Absensi Tahfidz & Laporan Wali', type: 'text' },
@@ -437,16 +447,16 @@ const WORKFLOWS = [
       {
         id: 'f1',
         code: '1',
-        title: 'Fase 1 — PRD & Scope (ARCHON)',
+        title: 'Fase 1 — PRD & Scope',
         steps: [
           {
             id: 'f1-1',
             title: 'Buka AI & kirim Prompt Fase 1 (PRD)',
-            desc: 'Pastikan skill ARCHON / Santriman sudah terpasang dari tab Katalog, lalu buka AI pilihan dan tempel prompt PRD ini.',
+            desc: 'Pasang dulu skill Apps Script Santriverse dari tab Katalog: apps-script-prd, apps-script-ui-ux, apps-script-web-app, apps-script-security, apps-script-security-reliability, apps-script-testing, apps-script-clasp-deployment. Lalu buka AI pilihan dan tempel prompt ini.',
             openUrlTpl: '{{aiUrl}}',
             openLabel: 'Buka AI di Browser ↗',
             copyTpl:
-              'Saya ingin membangun aplikasi Google Apps Script: "{{appName}}" (domain: {{domainPreset}}).\n' +
+              '{{s_apps_script_prd}} Saya ingin membangun aplikasi Google Apps Script: "{{appName}}" (domain: {{domainPreset}}).\n' +
               'Jalankan FASE 1 (PRD) terlebih dahulu:\n' +
               '1. Berikan 4-6 pertanyaan pilihan ganda (A-D dengan rekomendasi) untuk mengunci scope MVP, role user, dan inventaris sheet Google Sheets.\n' +
               '2. Jangan tulis kode dulu sebelum PRD disetujui.',
@@ -464,7 +474,7 @@ const WORKFLOWS = [
             title: 'Kunci DESIGN.md, 3 Dial & preview.html',
             desc: 'Setelah PRD disetujui, kirim prompt ini agar tampilan bersih, asli, tidak seperti template AI generik, dan siap dilihat di preview.html.',
             copyTpl:
-              'PRD disetujui. Lanjut FASE 2 (UI/UX & Design System) untuk "{{appName}}":\n' +
+              '{{s_apps_script_ui_ux}} PRD disetujui. Lanjut FASE 2 (UI/UX & Design System) untuk "{{appName}}":\n' +
               '- Domain preset: {{domainPreset}} | Density Dial: {{densityDial}}.\n' +
               '- Tetapkan 5-Line Direction (Product · Character · World · Moments · Signature) tanpa kata kosong ("modern/clean/sleek").\n' +
               '- Wajib Anti-AI-Slop: nol purple glow, nol emoji sebagai ikon, nol transition-all, nol sapaan "Welcome back", kontras >= 4.5:1.\n' +
@@ -484,7 +494,7 @@ const WORKFLOWS = [
             title: 'Kirim Prompt Build GAS Modular + Aman',
             desc: 'Bangun backend Apps Script + frontend berdasarkan PRD & DESIGN.md dengan standar produksi Santriverse.',
             copyTpl:
-              'Desain disetujui. Lanjut FASE 3 & 4 (Arsitektur & Implementasi) untuk "{{appName}}":\n' +
+              '{{s_apps_script_web_app}} Desain disetujui. Lanjut FASE 3 & 4 (Arsitektur & Implementasi) untuk "{{appName}}":\n' +
               '- Pisahkan backend menjadi file .gs rapi (appsscript.json, Config.gs, Auth.gs, Repo.gs, Api.gs) + frontend responsif (sidebar desktop + bottom-nav HP).\n' +
               '- Wajib batch read/write Sheets (nol getValue/setValue di dalam loop), CacheService/LockService, dan idempotency reqId.\n' +
               '- Semua rahasia wajib di PropertiesService.getScriptProperties() (aturan R1-R13), nol secret di kode.\n' +
@@ -496,18 +506,73 @@ const WORKFLOWS = [
       {
         id: 'f5',
         code: '5',
-        title: 'Fase 5–7 — Audit Keamanan, Tes & Deploy',
+        title: 'Fase 5 — Audit Keamanan & Keandalan',
         steps: [
           {
             id: 'f5-1',
-            title: 'Kirim Prompt Audit Keamanan & Delivery Gate',
-            desc: 'Minta AI memverifikasi kode backend & HTML dengan metodologi Coverage Ledger sebelum dipasang.',
+            title: 'Kirim Prompt Audit Keamanan',
+            desc: 'Minta AI memverifikasi kode backend & HTML dengan metodologi Coverage Ledger, lalu perbaiki temuan risiko Tinggi.',
             copyTpl:
-              'Lakukan FASE 5 & 6 (Security Audit + Testing + Delivery Gate) untuk seluruh kode "{{appName}}":\n' +
+              '{{s_apps_script_security}} Lakukan FASE 5 (Security Audit) untuk seluruh kode "{{appName}}":\n' +
               '1. Petakan Coverage Ledger: appsscript.json (least-privilege scopes), semua fungsi publik, doGet/doPost, Script Properties, dan Drive sharing (nol ANYONE_WITH_LINK untuk file sensitif).\n' +
               '2. Pastikan nol hardcoded secret, nol eksekusi kode dinamis (eval / Function), nol Reflected XSS, nol e.headers di GAS, dan UrlFetchApp memakai muteHttpExceptions: true.\n' +
-              '3. Pastikan Delivery Gate UI PASS/FAIL lengkap, lalu siapkan langkah deploy final (atau paket ZIP untuk File Station).',
-            copyLabel: 'Salin Prompt Fase 5–7 (Audit)',
+              '3. Laporkan temuan bernomor (Tinggi/Sedang/Rendah) lalu perbaiki yang Tinggi.',
+            copyLabel: 'Salin Prompt Fase 5 (Keamanan)',
+          },
+          {
+            id: 'f5-2',
+            title: 'Kirim Prompt Aman & Kuat Saat Ramai',
+            desc: 'Pastikan aplikasi tidak membuat data dobel, tidak saling tabrak, dan tidak kena batas kuota saat banyak pengguna membuka bersamaan.',
+            copyTpl:
+              '{{s_apps_script_security_reliability}} Lanjut audit keandalan "{{appName}}" untuk dipakai banyak orang sekaligus:\n' +
+              '- Cek race condition (LockService), idempotency reqId, N+1 (getValue/fetch di dalam loop), caching, timeout 6 menit, retry exponential backoff, rate limiting, validasi payload, dan health check.\n' +
+              '- Tandai topik yang tidak berlaku di Apps Script beserta alasannya.\n' +
+              '- Laporkan temuan bernomor (Tinggi/Sedang/Rendah) lalu perbaiki yang Tinggi.',
+            copyLabel: 'Salin Prompt Fase 5 (Keandalan)',
+          },
+        ],
+      },
+      {
+        id: 'f6',
+        code: '6',
+        title: 'Fase 6 — Performa & Tes',
+        steps: [
+          {
+            id: 'f6-1',
+            title: 'Kirim Prompt Tes & Delivery Gate',
+            desc: 'Minta AI menyiapkan tes alur utama dan Delivery Gate PASS/FAIL sebelum aplikasi dipasang.',
+            copyTpl:
+              '{{s_apps_script_testing}} Lakukan FASE 6 (Performa & Tes) untuk "{{appName}}":\n' +
+              '1. Buat tes untuk fungsi server utama (validasi input, hak akses per peran, alur simpan data) dan cara menjalankannya.\n' +
+              '2. Ukur bagian yang lambat (jumlah panggilan Sheets/UrlFetch) dan rapikan.\n' +
+              '3. Susun Delivery Gate PASS/FAIL: login, setiap peran, form utama, data kosong, error, tampilan HP.',
+            copyLabel: 'Salin Prompt Fase 6 (Tes)',
+          },
+        ],
+      },
+      {
+        id: 'f7',
+        code: '7',
+        title: 'Fase 7 — Deploy Web App',
+        steps: [
+          {
+            id: 'f7-1',
+            title: 'Kirim Prompt Checklist Deploy',
+            desc: 'Minta AI menyusun checklist rilis dan isi appsscript.json final sebelum kamu menerapkan aplikasi.',
+            copyTpl:
+              '{{s_apps_script_clasp_deployment}} Siapkan FASE 7 (Deploy) untuk "{{appName}}" tanpa clasp, lewat editor Apps Script di browser:\n' +
+              '1. Tampilkan appsscript.json final (scope paling sedikit, webapp executeAs dan access sesuai PRD).\n' +
+              '2. Daftar Properti Skrip yang wajib diisi (nama saja, tanpa nilai) dan fungsi setup yang dijalankan sekali.\n' +
+              '3. Checklist rilis: Delivery Gate PASS, uji URL /exec di jendela samaran, dan cara rollback ke versi sebelumnya.',
+            copyLabel: 'Salin Prompt Fase 7 (Deploy)',
+          },
+          {
+            id: 'f7-2',
+            title: 'Terapkan Web App & uji URL /exec',
+            desc: 'Di editor Apps Script: Terapkan → Deployment baru → Jenis: Aplikasi Web → Jalankan sebagai: Saya → Yang memiliki akses: sesuai PRD → Terapkan → izinkan akses. Salin URL yang berakhiran /exec, lalu buka di jendela samaran untuk uji alur utama.',
+            openUrl: 'https://script.google.com/home',
+            openLabel: 'Buka Apps Script ↗',
+            tip: 'Update berikutnya: Terapkan → Kelola deployment → ikon pensil → Versi: Versi baru. URL /exec tetap sama, dan versi lama bisa dipilih lagi untuk rollback.',
           },
         ],
       },

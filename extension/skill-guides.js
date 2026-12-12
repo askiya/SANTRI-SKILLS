@@ -215,6 +215,16 @@ const SKILL_GUIDES = {
     pasangan: ['apps-script-auth', 'apps-script-testing'],
     catatan: 'Jalankan sebelum aplikasi dibuka untuk umum.',
   },
+  'apps-script-security-reliability': {
+    nama: 'Aman & Kuat Saat Ramai', kelompok: 'Keamanan & mutu',
+    ringkas: 'Membuat aplikasi Apps Script tetap aman dan stabil saat dipakai banyak orang: data tidak dobel, tidak saling tabrak, tahan error, dan tidak kena batas kuota.',
+    kapan: ['Banyak pengguna membuka aplikasi di jam yang sama.', 'Muncul data dobel, nomor ganda, atau total yang salah.', 'Muncul error Lock timeout, kuota habis, atau waktu habis.'],
+    cocok: ['Absensi pagi yang diisi puluhan guru bersamaan', 'Kasir dan pemesanan yang tidak boleh dobel', 'Aplikasi yang memanggil WhatsApp, pembayaran, atau AI'],
+    siapkan: ['Kode.gs dan Index.html.', 'Cerita singkat: berapa pengguna dan kapan paling ramai.'],
+    contoh: ['Ini Kode.gs saya (tempel di bawah). Aplikasi absensi ini dipakai 40 guru jam 7 pagi dan kadang datanya dobel. Periksa race condition, idempotency, kuota, dan retry, lalu perbaiki yang risikonya tinggi.'],
+    pasangan: ['apps-script-security', 'apps-script-performance'],
+    catatan: 'Jalankan sebelum aplikasi dipakai banyak orang sekaligus.',
+  },
   'apps-script-testing': {
     nama: 'Pengujian', kelompok: 'Keamanan & mutu',
     ringkas: 'Menambahkan tes untuk aplikasi Apps Script agar perubahan baru tidak merusak fitur lama: tes fungsi, data contoh, cek hak akses, dan cek setelah deploy.',

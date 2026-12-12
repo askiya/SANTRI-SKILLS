@@ -48,6 +48,7 @@ const { skillSnapshot, mcpSnapshot, assertNoLinks } = require('./local-import');
 const os = require('node:os');
 const {previewGithub,publicPreview}=require('./github-import');
 const {mcpKind,mcpRuntimeStatus}=require('./runtime-status');
+const prereqs=require('./prereqs');
 const {runControl,pythonCommand}=require('./antigravity-control');
 const publicLocalSkills = skills => skills.map(s => ({ id:s.id, name:s.name, description:s.description, files:s.files.length, bytes:s.files.reduce((n,f)=>n+f.data.length,0) }));
 function copyLocalSkills(skills, targets) {
@@ -150,7 +151,7 @@ function createDashboardServer({ cwd = process.cwd(), home, env = process.env, a
   const binding=()=>{const t=resolveTargets('global',targetOptions());const hash=crypto.createHash('sha256').update(JSON.stringify(t));for(const file of [t.mcpFile,...t.skillsDirs.flatMap(dir=>fs.existsSync(dir)?fs.readdirSync(dir).map(id=>path.join(dir,id,'SKILL.md')):[])]){assertNoLinks(file);hash.update(file);if(fs.existsSync(file)&&fs.statSync(file).isFile())hash.update(fs.readFileSync(file));}return hash.digest('hex');};
   const evidence=()=>{if(verification&&(verification.expires<=Date.now()||verification.binding!==binding()))clearVerification();return {verified:Boolean(verification&&verification.evidence),pending:Boolean(verification&&!(verification.evidence&&verification.skillProof)),expiresAt:verification?verification.expires:null,evidence:verification?verification.evidence:null,skillProof:skillProof(),prompt:verification?CHECK_PROMPT:null,note:'Bukti hanya bridge santri-skills. MCP lain belum diketahui; file Skills bukan bukti dimuat IDE. Identitas IDE tidak diautentikasi.'};};
   const csrfTokens = new Map();
-  let busy = false;
+  let busy = false, prereqBusy = false;
   const libRoot = library.libraryRoot(home || os.homedir());
   const libraryPreviews = new Map(); // in-memory GitHub scans awaiting the member's review (10 min)
   const gatewayPath = gateway.gatewayFile(home || os.homedir(), env);
@@ -350,6 +351,13 @@ function createDashboardServer({ cwd = process.cwd(), home, env = process.env, a
         await session.requirePremium();
         return send(200, { harnesses: harnessStatus({ home: home || os.homedir(), env }) });
       }
+      // Kebutuhan komputer per jalur (Git, Node.js, clasp, …), see src/prereqs.js.
+      if (req.method === 'GET' && req.url.startsWith('/api/prereqs?')) {
+        await session.requirePremium();
+        const jalur = new URL(req.url, origin).searchParams.get('jalur');
+        if (!prereqs.JALUR.includes(jalur)) throw new AuthError(400, 'Jalur harus appscript atau monorepo.');
+        return send(200, { jalur, tools: prereqs.detect(jalur, { home: home || os.homedir(), env }) });
+      }
       // The member's own skills (GitHub imports and Markdown), see src/library.js.
       if (req.method === 'GET' && req.url === '/api/library') {
         await session.requirePremium();
@@ -405,10 +413,16 @@ function createDashboardServer({ cwd = process.cwd(), home, env = process.env, a
            '/api/library/github/preview', '/api/library/github/save', '/api/library/markdown', '/api/library/delete', '/api/library/update',
            '/api/library/upload/preview', '/api/library/upload/save', '/api/mcp-library/delete', '/api/mcp/test',
            '/api/library/paket', '/api/mcp-library/paket', '/api/my-paket/save', '/api/my-paket/delete',
-           '/api/gateway', '/api/profiles/save', '/api/profiles/apply', '/api/profiles/delete', '/api/profiles/import'].includes(req.url)) {
+           '/api/prereqs/install', '/api/gateway', '/api/profiles/save', '/api/profiles/apply', '/api/profiles/delete', '/api/profiles/import'].includes(req.url)) {
         if (!input._csrf || !csrfTokens.has(input._csrf) || Date.now()-csrfTokens.get(input._csrf)>900_000) return send(403, { error: 'Token CSRF tidak valid. Muat ulang halaman.' });
       }
 
+      if (req.url === '/api/prereqs/install') {
+        if (typeof input.id !== 'string' || !prereqs.TOOLS.some((t) => t.id === input.id)) throw new AuthError(400, 'Alat tidak dikenal.');
+        if (prereqBusy) return send(409, { error: 'Pemasangan lain masih berjalan.' });
+        prereqBusy = true;
+        try { return send(200, await prereqs.install(input.id, { env })); } finally { prereqBusy = false; }
+      }
       if(['/api/repos','/api/repos/delete'].includes(req.url)){
         const url=canonicalRepo(input.url),rows=readRepos();
         if(req.url.endsWith('/delete')){writeRepos(rows.filter(row=>row.url!==url));return send(200,{saved:false})}

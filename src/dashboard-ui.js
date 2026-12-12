@@ -623,7 +623,7 @@ function renderHomePaths(){const host=$('#home-paths');if(!host)return;const pat
   if(openPaketId&&$('#paket-dialog').open)renderPaketDialog(openPaketId)}
 function openPathChoice(){const body=$('#path-choice-body'),list=el('div','path-options');
   for(const p of homePaket()){const o=el('button','path-option paket-'+p.color);o.type='button';o.append(el('span','paket-icon',p.icon),el('strong',null,p.short),el('span',null,p.fit?.[0]||p.description||''));
-    o.onclick=()=>{$('#path-choice').close();openPaket(p.id)};list.append(o)}
+    o.onclick=()=>{$('#path-choice').close();openPaket(p.id);if(JALUR_LABEL[p.id]){tourStorage(s=>s.setItem(JALUR_KEY,p.id));renderPrereqs(true)}};list.append(o)}
   const more=el('button','link-btn','Apa bedanya? →');more.type='button';more.onclick=()=>{$('#path-choice').close();openPathInfo()};
   body.replaceChildren(list,more);$('#path-choice').showModal()}
 function openPathInfo(){const cols=homePaket().map(p=>{const col=el('section','path-info-col paket-'+p.color),head=el('div','path-info-head');head.append(el('span','paket-icon',p.icon),el('strong',null,p.short));
@@ -1320,4 +1320,51 @@ async function loadCatalog(){show($('#progress'));status('Memuat katalog…');
   try{catalog=await getJson('/api/catalog');$('#workspace').textContent=catalog.cwd;$('#stat-skills').textContent=catalog.skills.length;$('#stat-mcp').textContent=catalog.mcpServers.length;
   renderSkills();renderMcp();renderSources();if(location.hash==='#repos')await loadRepos();await loadAgents();if(location.hash==='#library')renderLibrary();await loadTargets();done(`✓ ${catalog.skills.length} skill, ${catalog.mcpServers.length} MCP.`);await loadStatus()}catch(e){fail(e)}finally{show($('#progress'),false)}}
 
-(async()=>{renderActivity();go(location.hash.slice(1)||'home');if(await checkSession()){log('Login terverifikasi.');await loadCatalog()}else showLocked()})();
+// First Premium login: every paket skill goes to every detected AI agent, once per app profile.
+// A failed or agent-less run leaves the mark unset, so the next start tries again.
+// shortcut: one bulk call per agent is capped at 200 skills server-side, chunk if a catalog grows past that.
+const AUTO_KEY='santrihub-auto-installed';
+async function autoInstallAll(){
+  if(tourStorage(s=>s.getItem(AUTO_KEY))||agentsBusy)return;
+  const ids=catalog.skills.map(s=>s.id),dirs=new Set();
+  // Agents that share one skills folder need it written once.
+  const targets=agents.filter(h=>h.detected&&h.skillsDir&&!dirs.has(h.skillsDir)&&dirs.add(h.skillsDir));
+  if(!ids.length||!targets.length)return;
+  agentsBusy=true;show($('#progress'));let failed=0;
+  try{for(const h of targets){status(`Memasang ${ids.length} skill ke ${h.name}…`);
+      try{failed+=(await post('/api/harnesses/bulk',{harness:h.id,enable:true,skills:ids})).failed.length}catch(e){failed++;log(`${h.name}: ${e.message}`,true)}}}
+  finally{agentsBusy=false;show($('#progress'),false)}
+  if(failed){status(`${failed} skill gagal dipasang otomatis. Aktifkan lewat halaman AI agent, atau buka SantriHub lagi.`,true);return loadAgents()}
+  tourStorage(s=>s.setItem(AUTO_KEY,new Date().toISOString()));
+  done(`✓ ${ids.length} skill terpasang otomatis di ${targets.map(h=>h.name).join(', ')}. Reload agent agar terbaca.`);
+  await loadAgents()}
+
+// ─ Kebutuhan komputer (src/prereqs.js): picking a jalur checks this PC and installs what that jalur still misses ─
+const JALUR_KEY='santrihub-jalur',JALUR_LABEL={appscript:'Apps Script',monorepo:'Monorepo'};
+let prereqBusy=false;
+async function renderPrereqs(autoInstall=false){const host=$('#home-prereqs');if(!host)return;const jalur=tourStorage(s=>s.getItem(JALUR_KEY));
+  const pick=el('div','prereq-jalur');pick.append(el('span',null,'Jalur proyek:'));
+  for(const [id,label] of Object.entries(JALUR_LABEL)){const b=el('button','filter-chip'+(jalur===id?' on':''),label);b.type='button';b.setAttribute('aria-pressed',String(jalur===id));b.disabled=prereqBusy;
+    b.onclick=()=>{tourStorage(s=>s.setItem(JALUR_KEY,id));renderPrereqs(true)};pick.append(b)}
+  if(!JALUR_LABEL[jalur]){host.replaceChildren(pick,el('p','muted','Pilih jalur: SantriHub memeriksa komputer ini dan memasang Git, Node.js, serta alat lain yang dibutuhkan jalur itu.'));return}
+  host.replaceChildren(pick,el('p','muted','Memeriksa komputer…'));
+  let tools;try{tools=(await getJson('/api/prereqs?jalur='+jalur)).tools}catch(e){host.replaceChildren(pick,el('p','muted',e.message));return}
+  const list=el('ul','prereq-list');
+  for(const t of tools){const li=el('li','prereq-item '+(t.ok?'ok':t.optional?'opt':'miss')),text=el('span','prereq-text');text.append(el('strong',null,t.name));
+    if(!t.ok)text.append(el('small',null,t.how!=='manual'?'Belum ada, bisa dipasang otomatis':(t.optional?'Opsional, pasang sendiri bila perlu: ':'Langkah Anda: ')+t.hint));
+    li.append(el('span','prereq-mark',t.ok?'✓':t.optional?'○':'✗'),text);list.append(li)}
+  const todo=tools.filter(t=>!t.ok&&t.how!=='manual'&&!t.optional),parts=[pick,list];
+  if(todo.length){const b=el('button','home-create',`Pasang yang kurang (${todo.length})`);b.type='button';b.disabled=prereqBusy;b.onclick=()=>installPrereqs(todo);parts.push(b)}
+  else parts.push(el('p','prereq-done',tools.every(t=>t.ok||t.optional)?`✓ Komputer ini siap untuk jalur ${JALUR_LABEL[jalur]}.`:'Alat otomatis sudah lengkap. Selesaikan langkah bertanda ✗ di atas.'));
+  host.replaceChildren(...parts);
+  if(autoInstall&&todo.length)await installPrereqs(todo)}
+async function installPrereqs(todo){if(prereqBusy)return;prereqBusy=true;$$('#home-prereqs button').forEach(b=>{b.disabled=true});show($('#progress'));const failed=[];
+  try{for(const t of todo){status(`Memasang ${t.name}… Setujui jendela izin Windows bila muncul.`);
+      try{const r=await post('/api/prereqs/install',{id:t.id});if(!r.ok)failed.push(`${t.name}: ${r.error||r.manual||'gagal'}`)}catch(e){failed.push(`${t.name}: ${e.message}`)}}}
+  finally{prereqBusy=false;show($('#progress'),false)}
+  if(failed.length){status(`${failed.length} alat gagal dipasang: ${failed.join('; ')}`,true);log(failed.join('; '),true)}
+  else done(`✓ ${todo.map(t=>t.name).join(', ')} terpasang. Buka ulang AI agent agar alat baru terbaca.`);
+  await renderPrereqs()}
+$('#prereq-rescan').onclick=()=>renderPrereqs();
+
+(async()=>{renderActivity();go(location.hash.slice(1)||'home');if(await checkSession()){log('Login terverifikasi.');await loadCatalog();await autoInstallAll();await renderPrereqs()}else showLocked()})();
