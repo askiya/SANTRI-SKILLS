@@ -28,7 +28,7 @@ const EXTENSIONS = [
     id: 'santri-code',
     name: 'Santri Code',
     kind: 'Editor extension',
-    version: '0.1.6',
+    version: '0.1.7',
     tagline: 'AI Flow Studio Santriverse di editor: PRD, ARCHITECTURE.md, SDLC, dan DESIGN.md diketik langsung ke project.',
     identifier: 'santriverse.santri-code',
     stores: [
