@@ -46,9 +46,13 @@ button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 1px sol
 /* ── History ────────────────────────────── */
 .history { border-bottom: 1px solid var(--sv-border); max-height: 45vh; overflow: auto; padding: 6px; }
 .history h3 { margin: 6px 8px; font-size: 10.5px; letter-spacing: .14em; color: var(--sv-muted); text-transform: uppercase; }
-.history button { display: block; width: 100%; text-align: left; padding: 7px 9px; border: 0; border-radius: 8px; background: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.history button:hover { background: var(--vscode-list-hoverBackground); }
-.history button.active { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.history-row { display: flex; align-items: center; gap: 2px; padding-right: 4px; border-radius: 8px; }
+.history-open { flex: 1; min-width: 0; text-align: left; padding: 7px 9px; border: 0; border-radius: 8px; background: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-row:hover { background: var(--vscode-list-hoverBackground); }
+.history-row.active { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.history-row .icon-btn { flex: none; width: 26px; height: 26px; }
+.history-row.active .icon-btn { color: inherit; }
+.history-row .icon-btn:hover { color: var(--sv-bad); }
 .history .empty { padding: 8px 10px; color: var(--sv-muted); }
 
 /* ── Thread ─────────────────────────────── */

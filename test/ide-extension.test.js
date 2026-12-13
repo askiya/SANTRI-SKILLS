@@ -610,6 +610,7 @@ describe('extension host (fake vscode)', () => {
         log.runs = (log.runs || 0) + 1;
         return jsonResponse(202, { run: { status: 'queued', idempotency_key: log.sent.key } });
       }
+      if (u.pathname.startsWith('/api/code/chats/c1/runs/') && u.pathname.endsWith('/cancel')) return jsonResponse(200, { run: { status: 'cancelled' } });
       if (u.pathname.startsWith('/api/code/chats/c1/runs/') && log.drafts?.length) {
         const draft = log.drafts.shift();
         if (draft === 'fail') return jsonResponse(200, { run: { status: 'failed' }, code: 'CHAT_AI_PROVIDER_FAILED', message: 'Provider gagal.', terminal: true });
@@ -623,6 +624,11 @@ describe('extension host (fake vscode)', () => {
           usage: { credits_charged: 1 },
         });
       }
+      if (u.pathname === '/api/code/chats/c1' && log.gone) return jsonResponse(404, { message: 'not found' });
+      if (u.pathname === '/api/code/chats/c1' && method === 'GET') {
+        return jsonResponse(200, { conversation: { id: 'c1', title: 'PRD kasir', messages: [] }, ...(log.pendingRun ? { pending_run: log.pendingRun } : {}) });
+      }
+      if (u.pathname === '/api/code/chats/c1' && method === 'DELETE') return log.deleteFails ? jsonResponse(500, { message: 'Server Error' }) : new Response(null, { status: 204 });
       if (u.pathname === '/api/code/usage') return jsonResponse(200, { usage: { credits_used: 1, credits_limit: 20, credits_remaining: 19 } });
       if (u.pathname === '/api/code/session' && method === 'DELETE') return jsonResponse(200, { success: true });
       return jsonResponse(404, { message: 'not found' });
@@ -890,6 +896,50 @@ describe('extension host (fake vscode)', () => {
     const state = await until((s) => s.phase === 'signedOut' && s.notice, 'signed out');
     assert.match(state.notice, /Login ulang/);
     assert.equal(vscode._secrets.has('santriCode.token'), false);
+  });
+
+  const DELETE_CHAT = 'DELETE /api/code/chats/c1';
+
+  test('deleting a chat asks first, then removes it and closes it when open', async () => {
+    const log = newLog();
+    const { app, send, until } = await boot(log, { token: 'code-token' });
+    await until((s) => s.phase === 'ready' && s.chats.length, 'ready');
+    await send({ type: 'openChat', id: 'c1' });
+    log.warnChoice = false; // dialog dismissed
+    await send({ type: 'deleteChat', id: 'c1' });
+    assert.match(log.warn[0], /PRD kasir/);
+    assert.ok(!log.api.includes(DELETE_CHAT));
+    assert.equal(app.state.chats.length, 1);
+
+    log.warnChoice = 'Hapus';
+    await send({ type: 'deleteChat', id: 'c1' });
+    assert.ok(log.api.includes(DELETE_CHAT));
+    assert.deepEqual(app.state.chats, []);
+    assert.equal(app.state.chatId, null);
+    assert.equal(app.state.error, null);
+  });
+
+  test('deleting a chat the AI is still answering cancels the run first (credits refunded)', async () => {
+    const log = { ...newLog(), pendingRun: { status: 'running', idempotency_key: 'k1' } };
+    const { send, until } = await boot(log, { token: 'code-token' });
+    await until((s) => s.phase === 'ready' && s.chats.length, 'ready');
+    await send({ type: 'deleteChat', id: 'c1' });
+    const cancel = log.api.indexOf('POST /api/code/chats/c1/runs/k1/cancel');
+    assert.ok(cancel >= 0 && cancel < log.api.indexOf(DELETE_CHAT), log.api.join(' | '));
+  });
+
+  test('a chat already deleted on the website just disappears; a failed delete keeps it', async () => {
+    const log = { ...newLog(), deleteFails: true };
+    const { app, send, until } = await boot(log, { token: 'code-token' });
+    await until((s) => s.phase === 'ready' && s.chats.length, 'ready');
+    await send({ type: 'deleteChat', id: 'c1' });
+    assert.equal(app.state.chats.length, 1);
+    assert.match(app.state.error, /bermasalah/);
+
+    log.gone = true;
+    await send({ type: 'deleteChat', id: 'c1' });
+    assert.deepEqual(app.state.chats, []);
+    assert.equal(app.state.error, null);
   });
 
   test('external links: only http(s) reach the browser', async () => {

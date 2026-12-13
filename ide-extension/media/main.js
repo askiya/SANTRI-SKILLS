@@ -16,6 +16,7 @@
     chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>',
     check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
     close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6"/></svg>',
     save: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M5 21h14"/></svg>',
   };
   const KIND_LABEL = { prd: 'PRD', architecture: 'ARCH', sdlc: 'SDLC', design: 'DSGN', document: 'DOC' };
@@ -107,7 +108,8 @@
     if (!showHistory) return;
     const chats = state.chats || [];
     el.innerHTML = `<h3>Riwayat percakapan</h3>${chats.length ? chats.map((c) =>
-      `<button data-act="openChat" data-id="${esc(c.id)}" class="${c.id === state.chatId ? 'active' : ''}" title="${esc(c.title)}">${esc(c.title || 'Chat baru')}</button>`).join('')
+      `<div class="history-row ${c.id === state.chatId ? 'active' : ''}"><button class="history-open" data-act="openChat" data-id="${esc(c.id)}" title="${esc(c.title)}">${esc(c.title || 'Chat baru')}</button>
+        <button class="icon-btn" data-act="deleteChat" data-id="${esc(c.id)}" title="Hapus percakapan" aria-label="Hapus percakapan ${esc(c.title || 'Chat baru')}">${ICONS.trash}</button></div>`).join('')
       : '<div class="empty">Belum ada percakapan.</div>'}`;
   }
 
@@ -350,6 +352,7 @@
     const act = el.dataset.act;
     if (act === 'model') { showModels = false; post('selectModel', { id: el.dataset.id }); return; }
     if (act === 'openChat') { showHistory = false; post('openChat', { id: el.dataset.id }); return; }
+    if (act === 'deleteChat') { post('deleteChat', { id: el.dataset.id }); return; }
     if (act === 'suggest') {
       const s = (state.suggested || []).find((x) => x.id === el.dataset.id);
       if (s) { input.value = s.prompt; autosize(); input.focus(); renderComposer(); }

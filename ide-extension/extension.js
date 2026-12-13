@@ -159,6 +159,7 @@ Klik (atau Ctrl+Shift+Alt+S) untuk membuka panel`;
       case 'cancel': return this.cancel();
       case 'newChat': return this.newChat();
       case 'openChat': return this.openChat(String(msg.id || ''));
+      case 'deleteChat': return this.deleteChat(String(msg.id || ''));
       case 'loadChats': return this.loadChats();
       case 'selectModel': return this.selectModel(String(msg.id || ''));
       case 'toggleContext':
@@ -380,6 +381,33 @@ Klik (atau Ctrl+Shift+Alt+S) untuk membuka panel`;
       if (this.state.chatId === id) this.setState({ loadingChat: false });
       this.fail(error);
     }
+  }
+
+  async deleteChat(id) {
+    const chat = this.state.chats.find((c) => c.id === id);
+    if (!chat) return;
+    const choice = await vscode.window.showWarningMessage(`Hapus percakapan "${chat.title || 'Chat baru'}"?`, {
+      modal: true,
+      detail: 'Percakapan dihapus permanen, termasuk di AI Flow Studio website. File yang sudah tersimpan di project tidak ikut terhapus.',
+    }, 'Hapus');
+    if (choice !== 'Hapus') return;
+    if (this.state.chatId === id) {
+      this.newChat();
+      await this.discardLive();
+    }
+    const api = this.api();
+    try {
+      // Deleting a chat also deletes its run, after which the credits can no longer be
+      // refunded: cancel an unfinished run first.
+      const { pending_run: run } = await api.chat(id);
+      if (run) await api.cancel(id, run.idempotency_key).catch((error) => { if (error?.status !== 409) throw error; });
+      await api.deleteChat(id);
+    } catch (error) {
+      if (error?.status !== 404) return this.fail(error); // 404: already deleted on the website
+    }
+    this.contextSent.delete(id);
+    this.setState({ chats: this.state.chats.filter((c) => c.id !== id), error: null });
+    this.refreshUsage();
   }
 
   // ── chat ────────────────────────────────────────────────────

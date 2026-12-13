@@ -85,6 +85,7 @@ function createClient({ baseUrl, getToken, fetchImpl = globalThis.fetch, version
     usage: () => request('GET', '/code/usage'),
     chats: () => request('GET', '/code/chats'),
     chat: (id) => request('GET', `/code/chats/${enc(id)}`),
+    deleteChat: (id) => request('DELETE', `/code/chats/${enc(id)}`),
     createChat: (body) => request('POST', '/code/chats', { body }),
     send: (id, key, body) => request('POST', `/code/chats/${enc(id)}/send`, { body, headers: { 'Idempotency-Key': key } }),
     run: (id, key, signal) => request('GET', `/code/chats/${enc(id)}/runs/${enc(key)}`, { signal }),

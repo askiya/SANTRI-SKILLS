@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Hapus percakapan: buka Riwayat, klik ikon tempat sampah di baris percakapan, lalu konfirmasi. Percakapan juga hilang dari AI Flow Studio di website; file yang sudah tersimpan di project tetap ada.
+- Bila AI masih menjawab di percakapan itu, prosesnya dihentikan dulu dan kreditnya dikembalikan.
+
 ## 0.1.6
 
 - Perbaikan: di Windows (file baru ber-EOL CRLF) pengetikan live di editor tidak lagi berhenti setelah baris pertama. File yang diketik dipindah ke LF, dan perbandingan isi mengabaikan perbedaan CRLF/LF sehingga revisi berikutnya tetap memperbarui file yang sama.

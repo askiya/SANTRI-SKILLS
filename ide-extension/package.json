@@ -2,7 +2,7 @@
   "name": "santri-code",
   "displayName": "Santri Code",
   "description": "AI Flow Studio Santriverse di editor: susun PRD, ARCHITECTURE.md, SDLC, dan DESIGN.md lalu simpan langsung ke project (khusus Member Premium).",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "santriverse",
   "license": "MIT",
   "icon": "media/icon.png",
