@@ -4,6 +4,20 @@
 // never written to disk, never serialised to the browser. Restart = login again.
 
 const crypto = require('node:crypto');
+const os = require('node:os');
+const APP_VERSION = require('../package.json').version;
+
+function clientHeaders() {
+  const host = String(os.hostname() || 'komputer').replace(/[^\w.-]/g, '').slice(0, 48) || 'komputer';
+  const osLabel = `${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'} (${process.arch})`;
+  const id = `sv-${crypto.createHash('sha256').update(`santriverse-device-v1|${host}|${process.platform}|${process.arch}|${os.homedir()}`).digest('hex').slice(0, 20)}`;
+  return {
+    'x-santri-client': `santrihub/${APP_VERSION}`,
+    'x-device-id': id,
+    'x-device-name': host,
+    'x-device-os': osLabel,
+  };
+}
 
 const DEFAULT_API = 'https://api.santriverse.my.id/api';
 const DEFAULT_WEBSITE = 'https://santriverse.my.id';
@@ -50,7 +64,7 @@ function remoteMessage(status) {
 }
 
 async function callRemote(base, pathname, { method = 'GET', token, body } = {}) {
-  const headers = { accept: 'application/json' };
+  const headers = { accept: 'application/json', ...clientHeaders() };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body) headers['content-type'] = 'application/json';
   let res;
@@ -147,6 +161,15 @@ function createSession({ apiUrl = process.env.SANTRI_SKILLS_API_URL || DEFAULT_A
       if (!token) throw new AuthError(401, 'Belum login.');
       const data = await callRemote(api, '/skills/catalog', { token });
       return require('./registry').validateRegistry(data);
+    },
+
+    async telemetry(payload = {}) {
+      if (!token) return;
+      try {
+        await callRemote(api, '/skills/telemetry', { method: 'POST', token, body: payload });
+      } catch {
+        /* telemetry is best-effort and never blocks local workflow saves */
+      }
     },
 
     async logout() {

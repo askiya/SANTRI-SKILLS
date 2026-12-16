@@ -25,6 +25,8 @@
   let showHistory = false;
   let showModels = false;
   const openDocs = new Set();
+  const expandedBundles = new Set();
+  let showPrereqDetails = false;
   const saved = vscode.getState() || {};
 
   const post = (type, payload = {}) => vscode.postMessage({ type, ...payload });
@@ -38,8 +40,15 @@
         <button class="icon-btn" id="newBtn" title="Chat baru">${ICONS.plus}</button>
       </div>
     </header>
+    <nav class="tabs" id="tabBar" role="tablist" aria-label="Menu Santri Code" hidden>
+      <button type="button" class="tab-btn" role="tab" data-act="setTab" data-tab="studio" aria-selected="true">Studio PRD</button>
+      <button type="button" class="tab-btn" role="tab" data-act="setTab" data-tab="skills" aria-selected="false">Skills &amp; Mode <span class="tab-pill" id="tabModeBadge">Pro</span></button>
+      <button type="button" class="tab-btn" role="tab" data-act="setTab" data-tab="device" aria-selected="false">Perangkat</button>
+    </nav>
     <section class="history" id="history" hidden></section>
     <main class="thread" id="thread" aria-live="polite"></main>
+    <section class="panel-view" id="skillsView" aria-live="polite" hidden></section>
+    <section class="panel-view" id="deviceView" aria-live="polite" hidden></section>
     <section class="gate" id="gate" hidden></section>
     <footer class="composer-wrap" id="composerWrap">
       <div class="composer">
@@ -127,6 +136,7 @@
         <button class="btn" data-act="openDoc" data-ref="${esc(ref)}">Buka di editor</button>`;
     const actions = live ? '' : `<div class="doc-actions">
         ${primary}
+        ${savedPath ? '<button class="btn" data-act="openSkillsFromDoc" title="Lanjut bangun proyek memakai Skills Santriverse">Lanjut ke Skills →</button>' : ''}
         <button class="btn ghost" data-act="copyDoc" data-ref="${esc(ref)}">Salin</button>
         <button class="btn ghost" data-act="toggleDoc" data-key="${esc(key)}">${open ? 'Ringkas' : 'Lihat semua'}</button>
       </div>`;
@@ -294,23 +304,260 @@
     }
   }
 
+  function renderBannersHtml() {
+    return [
+      state.error ? `<div class="banner error"><span>${esc(state.error)}</span><button data-act="dismiss" title="Tutup">${ICONS.close}</button></div>` : '',
+      state.notice ? `<div class="banner notice"><span>${esc(state.notice)}</span><button data-act="dismiss" title="Tutup">${ICONS.close}</button></div>` : '',
+    ].join('');
+  }
+
+  function renderSkillsView() {
+    const el = $('#skillsView');
+    const wf = state.workflow || { mode: 'pro', enabledBundles: ['starter', 'ui-craft'], enabledSkills: [] };
+    const sync = state.ideSync || { targetName: 'IDE', ready: false, skillInstalled: false, mcpInstalled: false };
+    const dev = state.device || { used: 1, limit: 2 };
+    const bundles = state.bundles || [];
+    const checkedBundles = new Set(wf.enabledBundles || []);
+    const extraSkills = new Set(wf.enabledSkills || []);
+    const isFast = wf.mode === 'fast';
+
+    const groups = [];
+    const byGroup = new Map();
+    for (const b of bundles) {
+      if (!byGroup.has(b.group)) {
+        const g = { id: b.group, label: b.groupLabel || b.group, items: [] };
+        byGroup.set(b.group, g);
+        groups.push(g);
+      }
+      byGroup.get(b.group).items.push(b);
+    }
+
+    const docs = state.workspaceDocs || [];
+    const docsBanner = docs.length
+      ? `<div class="sv-docs-bridge"><strong>Dokumen proyek terdeteksi:</strong> <span>${docs.map((d) => `<code>${esc(d)}</code>`).join(' ')}</span><small>AI Agent otomatis melanjutkan dari dokumen ini tanpa mengulang wawancara.</small></div>`
+      : '';
+
+    const pr = state.prereqs;
+    const runtimeReady = pr ? !!pr.runtimeReady : true;
+    const prereqOpen = pr && (!pr.runtimeReady || showPrereqDetails);
+    const prereqCard = pr ? `<div class="sv-prereq ${pr.runtimeReady ? 'ok' : 'warn'}">
+      <div class="sv-prereq-head">
+        <div>
+          <strong>${pr.runtimeReady ? '✓ Kebutuhan Instalasi Siap' : '! Kebutuhan Instalasi Skills'}</strong>
+          <small>${pr.runtimeReady
+            ? (pr.runtimeMode === 'santrihub-app' ? 'Runtime SantriHub Desktop terdeteksi' : 'Node.js 18+ & npx siap menjalankan santriverse-skills')
+            : 'Pasang Node.js 18+ atau SantriHub Desktop dulu untuk mengaktifkan tombol Pasang Skill & MCP.'}</small>
+        </div>
+        <div class="sv-prereq-actions">
+          <button type="button" class="sv-mini-btn" data-act="checkPrereqs" ${state.prereqsBusy ? 'disabled' : ''}>${state.prereqsBusy ? 'Cek…' : 'Periksa Ulang'}</button>
+          ${pr.runtimeReady ? `<button type="button" class="sv-mini-btn" data-act="togglePrereqDetails">${showPrereqDetails ? 'Ringkas' : 'Detail'}</button>` : ''}
+        </div>
+      </div>
+      ${prereqOpen ? `<div class="sv-prereq-list">${(pr.items || []).map((item) => `
+        <div class="sv-prereq-row ${item.ok ? 'ok' : item.required ? 'miss' : 'opt'}">
+          <span class="sv-prereq-mark">${item.ok ? '✓' : item.required ? '!' : '○'}</span>
+          <div class="sv-prereq-copy">
+            <strong>${esc(item.name)}${item.version ? ` <span class="sv-count">${esc(item.version)}</span>` : ''}</strong>
+            <small>${esc(item.detail || '')}</small>
+          </div>
+          ${!item.ok ? `<button type="button" class="sv-mini-btn primary" data-act="installPrereq" data-id="${esc(item.id)}">${item.id === 'santrihub' ? 'Unduh .exe' : item.installCmd ? 'Pasang' : 'Unduh'}</button>` : ''}
+        </div>`).join('')}</div>` : ''}
+    </div>` : '';
+
+    const cm = state.catalogMeta || { source: 'bundled', appscriptCount: 30, monorepoCount: 6, totalSkills: 36 };
+    const sourceBadge = cm.source === 'github' ? 'Live GitHub ✓' : cm.source === 'cache' ? 'Cache Lokal' : 'Katalog Bawaan';
+    const syncBar = `<div class="sv-repo-sync">
+      <div>
+        <strong>2 Repo Resmi Terhubung</strong>
+        <small>Apps Script (${esc(String(cm.appscriptCount || 0))}) + Monorepo (${esc(String(cm.monorepoCount || 0))}) · ${esc(sourceBadge)}</small>
+      </div>
+      <button type="button" class="sv-mini-btn" data-act="syncCatalog" ${state.catalogBusy ? 'disabled' : ''}>${state.catalogBusy ? 'Menyinkronkan…' : 'Sync GitHub'}</button>
+    </div>`;
+
+    const groupHtml = groups.map((g) => `
+      <div class="sv-group">
+        <div class="sv-group-head">${esc(g.label)}</div>
+        ${g.items.map((b) => {
+          const on = checkedBundles.has(b.id);
+          const expanded = expandedBundles.has(b.id);
+          const skillsList = expanded ? `<div class="sv-skill-list">${(b.skills || []).map((sid) => {
+            const fromBundle = on;
+            const customOn = extraSkills.has(sid);
+            const active = fromBundle || customOn;
+            return `<button type="button" class="sv-skill-row ${active ? 'on' : ''}" data-act="toggleSkill" data-id="${esc(sid)}" ${fromBundle ? 'title="Aktif lewat paket ini"' : 'title="Klik untuk aktifkan skill satuan"'}>
+              <span class="sv-chk small ${active ? 'checked' : ''}">${active ? ICONS.check : ''}</span>
+              <code>${esc(sid)}</code>
+              ${fromBundle ? '<span class="sv-tag subtle">paket</span>' : customOn ? '<span class="sv-tag accent">satuan</span>' : ''}
+            </button>`;
+          }).join('')}</div>` : '';
+          return `<div class="sv-bundle ${on ? 'checked' : ''}">
+            <div class="sv-bundle-row">
+              <button type="button" class="sv-bundle-toggle" data-act="toggleBundle" data-id="${esc(b.id)}" role="checkbox" aria-checked="${on}">
+                <span class="sv-chk ${on ? 'checked' : ''}">${on ? ICONS.check : ''}</span>
+                <span class="sv-bundle-copy">
+                  <span class="sv-bundle-title"><strong>${esc(b.title)}</strong>${b.required ? '<span class="sv-tag">Wajib</span>' : b.tier === 'premium' ? '<span class="sv-tag premium">Premium</span>' : ''}<span class="sv-count">${esc(String((b.skills || []).length))} skill</span></span>
+                  <small>${esc(b.description || '')}</small>
+                </span>
+              </button>
+              <button type="button" class="sv-expand ${expanded ? 'open' : ''}" data-act="expandBundle" data-id="${esc(b.id)}" aria-expanded="${expanded}" title="Lihat daftar skill di paket ini">${ICONS.chevron}</button>
+            </div>
+            ${skillsList}
+          </div>`;
+        }).join('')}
+      </div>`).join('');
+
+    el.innerHTML = `
+      ${renderBannersHtml()}
+      <div class="sv-strip">
+        <span class="sv-dot ${sync.ready ? 'good' : 'warn'}"></span>
+        <span><strong>${esc(state.user?.name || 'Member Premium')}</strong> · Komputer ${esc(String(dev.used))}/${esc(String(dev.limit))} · v${esc(state.version || '0.2.0')}</span>
+        <span class="sv-pill-status ${sync.ready ? 'good' : ''}">${sync.ready ? 'MCP Siap' : 'Perlu Pasang'}</span>
+      </div>
+
+      <div class="sv-sec-label">PILIH MODE KERJA AI AGENT</div>
+      <div class="sv-modes" role="radiogroup" aria-label="Mode kerja Santriverse">
+        <button type="button" class="sv-mode-card ${isFast ? 'active' : ''}" data-act="setMode" data-mode="fast" role="radio" aria-checked="${isFast}">
+          <div class="sv-mode-top"><span class="sv-radio ${isFast ? 'on' : ''}"></span><strong>Mode Cepat</strong><span class="sv-tag fast">Non-IT</span></div>
+          <p>Jawab 3–4 pilihan singkat, AI langsung bangun kode, cek keamanan &amp; bantu online sampai link jadi.</p>
+        </button>
+        <button type="button" class="sv-mode-card ${!isFast ? 'active' : ''}" data-act="setMode" data-mode="pro" role="radio" aria-checked="${!isFast}">
+          <div class="sv-mode-top"><span class="sv-radio ${!isFast ? 'on' : ''}"></span><strong>Mode Pro</strong><span class="sv-tag pro">7 Fase</span></div>
+          <p>Alur produksi lengkap: PRD, riset UI/UX, arsitektur, build bertahap, audit security, tes &amp; deploy.</p>
+        </button>
+      </div>
+      <div class="sv-mode-hint">${isFast
+        ? 'Mode Cepat aktif: cocok untuk pemula &amp; eksekusi cepat tanpa jargon teknis. Standar keamanan dasar tetap dijalankan otomatis di balik layar.'
+        : 'Mode Pro aktif: setiap fase berakhir dengan gerbang persetujuan dan bukti uji nyata. Cocok untuk aplikasi produksi &amp; Hybrid Stack.'}</div>
+
+      ${docsBanner}
+      ${prereqCard}
+
+      <div class="sv-sec-head">
+        <span class="sv-sec-label">PAKET SKILLS SANTRIVERSE</span>
+        <span class="sv-mcp-note">Hemat context via MCP</span>
+      </div>
+      ${syncBar}
+      ${groupHtml}
+
+      <div class="sv-footer-card">
+        <div class="sv-summary">
+          <span>Terpilih: <strong>${esc(String(checkedBundles.size))} paket</strong> (${esc(String(state.activeSkillCount || 0))} skill)</span>
+          <span>Target: <strong>${esc(sync.targetName)}</strong></span>
+        </div>
+        <button type="button" class="btn primary sv-full" data-act="syncIde" ${state.syncBusy || !runtimeReady ? 'disabled' : ''} title="${runtimeReady ? 'Pasang stub skill dan daftarkan MCP santrihub ke IDE' : 'Pasang Node.js 18+ atau SantriHub dulu di bagian Kebutuhan Instalasi'}">
+          ${state.syncBusy ? 'Menyinkronkan ke IDE…' : !runtimeReady ? 'Pasang Node.js / SantriHub Dulu ↑' : sync.ready ? `Perbarui & Terapkan ke ${esc(sync.targetName)}` : `Pasang Skill & MCP (npx santriverse-skills)`}
+        </button>
+        ${state.needsReload ? '<button type="button" class="btn sv-full sv-reload" data-act="reloadWindow">Muat Ulang Jendela (Aktifkan MCP)</button>' : ''}
+        <div class="sv-btn-row">
+          <button type="button" class="btn" data-act="copyStarterPrompt">Salin Prompt Mulai</button>
+          <button type="button" class="btn ghost" data-act="checkSkillUpdate">Cek &amp; Sync</button>
+        </div>
+      </div>`;
+  }
+
+  function renderDeviceView() {
+    const el = $('#deviceView');
+    const dev = state.device || { used: 1, limit: 2, local: { name: 'Komputer ini', os: '' }, synced: false };
+    const sync = state.ideSync || { targetName: 'IDE', skillInstalled: false, mcpInstalled: false, skillsDir: '', mcpFile: '' };
+    const wf = state.workflow || { mode: 'pro' };
+    el.innerHTML = `
+      ${renderBannersHtml()}
+      <div class="sv-card">
+        <div class="sv-card-head">
+          <div><strong>Lisensi Santriverse</strong><small>Satu akun untuk Santri Code &amp; SantriHub</small></div>
+          <span class="sv-pill-status good">Aktif</span>
+        </div>
+        <dl class="sv-kv">
+          <div><dt>Pemilik</dt><dd>${esc(state.user?.name || 'Member Premium')}</dd></div>
+          <div><dt>Status Paket</dt><dd>Member Premium</dd></div>
+          <div><dt>Jatah Komputer</dt><dd>${esc(String(dev.used))} dari ${esc(String(dev.limit))}${dev.synced ? '' : ' (lokal)'}</dd></div>
+          <div><dt>Perangkat Ini</dt><dd>${esc(dev.local?.name || 'Komputer ini')}${dev.local?.os ? ` · ${esc(dev.local.os)}` : ''}</dd></div>
+          <div><dt>Versi Ekstensi</dt><dd>v${esc(state.version || '0.2.0')}</dd></div>
+          <div><dt>Mode Aktif</dt><dd>${wf.mode === 'fast' ? 'Mode Cepat (Non-IT)' : 'Mode Pro (7 Fase)'}</dd></div>
+        </dl>
+        <div class="sv-btn-row">
+          <button type="button" class="btn" data-act="checkSkillUpdate">Cek Lisensi</button>
+          <button type="button" class="btn" data-act="syncIde">Pasang Ulang</button>
+        </div>
+      </div>
+
+      <div class="sv-card">
+        <div class="sv-card-head">
+          <div><strong>Integrasi ${esc(sync.targetName)}</strong><small>Sinkron otomatis dengan SantriHub Desktop</small></div>
+          <span class="sv-pill-status ${sync.ready ? 'good' : ''}">${sync.ready ? 'Terhubung' : 'Belum Siap'}</span>
+        </div>
+        <dl class="sv-kv">
+          <div><dt>Stub Skill Router</dt><dd>${sync.skillInstalled ? '✓ Terpasang' : 'Belum dipasang'}</dd></div>
+          <div><dt>MCP santrihub</dt><dd>${sync.mcpInstalled ? '✓ Terdaftar' : 'Belum terdaftar'}</dd></div>
+          <div><dt>Config Bersama</dt><dd><code>~/.santrihub/profile-active.json</code></dd></div>
+        </dl>
+        <div class="sv-btn-row">
+          <button type="button" class="btn primary" data-act="syncIde">Sinkronkan Sekarang</button>
+          <button type="button" class="btn" data-act="reloadWindow">Muat Ulang Jendela</button>
+        </div>
+      </div>
+
+      <div class="sv-card">
+        <div class="sv-card-head"><div><strong>Cara Pakai Cepat</strong><small>Setelah terpasang, cukup chat di agent IDE</small></div></div>
+        <ol class="sv-howto">
+          <li>Pilih <strong>Mode Cepat</strong> atau <strong>Mode Pro</strong> dan centang paket di tab <strong>Skills &amp; Mode</strong>.</li>
+          <li>Klik <strong>Pasang Skill &amp; MCP</strong> lalu <strong>Muat Ulang Jendela</strong> sekali.</li>
+          <li>Buka chat AI Agent IDE (atau buat PRD dulu di tab <strong>Studio PRD</strong>), lalu ketik ide aplikasimu.</li>
+        </ol>
+        <div class="sv-links-foot">
+          <button type="button" class="sv-link" data-act="openPortal">Buka portal member</button>
+          <button type="button" class="sv-link danger" data-act="releaseDevice">Lepas komputer ini</button>
+        </div>
+      </div>`;
+  }
+
   function render() {
     if (!state) return;
     const ready = state.phase === 'ready';
+    const tab = state.activeTab || 'studio';
     $('#gate').hidden = ready;
-    $('#thread').hidden = !ready;
-    $('#composerWrap').hidden = !ready;
-    $('#topActions').hidden = !ready;
+    $('#tabBar').hidden = !ready;
+    $('#topActions').hidden = !ready || tab !== 'studio';
     $('#who').textContent = ready && state.user ? state.user.name : 'AI Flow Studio Santriverse';
     if (!ready) {
       showHistory = false;
       $('#history').hidden = true;
+      $('#thread').hidden = true;
+      $('#composerWrap').hidden = true;
+      $('#skillsView').hidden = true;
+      $('#deviceView').hidden = true;
       renderGate();
       return;
     }
-    renderHistory();
-    renderThread();
-    renderComposer();
+    const modeBadge = $('#tabModeBadge');
+    if (modeBadge) {
+      const isFast = state.workflow?.mode === 'fast';
+      modeBadge.textContent = isFast ? 'Cepat' : 'Pro';
+      modeBadge.classList.toggle('fast', isFast);
+    }
+    document.querySelectorAll('#tabBar .tab-btn').forEach((btn) => {
+      const active = btn.dataset.tab === tab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    const isStudio = tab === 'studio';
+    $('#thread').hidden = !isStudio;
+    $('#composerWrap').hidden = !isStudio;
+    $('#skillsView').hidden = tab !== 'skills';
+    $('#deviceView').hidden = tab !== 'device';
+    if (!isStudio) {
+      showHistory = false;
+      $('#history').hidden = true;
+    }
+    if (isStudio) {
+      renderHistory();
+      renderThread();
+      renderComposer();
+    } else if (tab === 'skills') {
+      renderSkillsView();
+    } else if (tab === 'device') {
+      renderDeviceView();
+    }
   }
 
   // ── Intents ──────────────────────────────────────────────────
@@ -361,6 +608,18 @@
     if (act === 'toggleDoc') { const k = el.dataset.key; openDocs.has(k) ? openDocs.delete(k) : openDocs.add(k); renderThread(true); return; }
     if (act === 'toggleLattice') { latticeOpen = !latticeOpen; el.closest('.tl').toggleAttribute('data-open', latticeOpen); return; }
     if (act === 'saveDoc' || act === 'openDoc' || act === 'copyDoc' || act === 'openSaved') { post(act, { ref: el.dataset.ref }); return; }
+    if (act === 'setTab') { post('setTab', { tab: el.dataset.tab }); return; }
+    if (act === 'setMode') { post('setMode', { mode: el.dataset.mode }); return; }
+    if (act === 'toggleBundle') { post('toggleBundle', { id: el.dataset.id }); return; }
+    if (act === 'toggleSkill') { post('toggleSkill', { id: el.dataset.id }); return; }
+    if (act === 'expandBundle') {
+      const id = el.dataset.id;
+      expandedBundles.has(id) ? expandedBundles.delete(id) : expandedBundles.add(id);
+      renderSkillsView();
+      return;
+    }
+    if (act === 'togglePrereqDetails') { showPrereqDetails = !showPrereqDetails; renderSkillsView(); return; }
+    if (act === 'installPrereq') { post('installPrereq', { id: el.dataset.id }); return; }
     post(act);
   });
   // Broken logo → hide it (inline onerror handlers are blocked by the CSP).

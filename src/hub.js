@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { registry, CACHE_ROOT } = require('./sources');
 const library = require('./library');
+const { readWorkflowState, activeSkillSet, detectWorkspaceDocs } = require('./workflow-mode');
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_BODY_CHARS = 20000;
@@ -77,8 +78,8 @@ function queryTokens(text) {
   return [...out];
 }
 
-/** Ranks `items` ({ id, name, description, body?, paket? }) for `query`; paket in `prefer` count extra. */
-function rank(items, query, { prefer = [], limit = 5 } = {}) {
+/** Ranks `items` ({ id, name, description, body?, paket? }) for `query`; paket in `prefer` and ids in `preferIds` count extra. */
+function rank(items, query, { prefer = [], preferIds = null, limit = 5 } = {}) {
   const q = queryTokens(query);
   if (!q.length) return [];
   const docs = items.map((item) => ({ item, head: new Set([...words(item.id), ...words(item.name)]), desc: new Set(words(item.description)), body: new Set(words(item.body)) }));
@@ -93,6 +94,7 @@ function rank(items, query, { prefer = [], limit = 5 } = {}) {
       if (d.head.has(t)) { score += 4 * w; hits.push(t); } else if (d.desc.has(t)) { score += 2 * w; hits.push(t); } else if (d.body.has(t)) { score += 0.6 * w; hits.push(t); } else if (near(d.head, t) || near(d.desc, t)) score += 0.8 * w;
     }
     if (score > 0 && (d.item.paket || []).some((p) => prefer.includes(p))) score *= 1.4;
+    if (score > 0 && preferIds && preferIds.has(d.item.id)) score *= 1.25;
     return { ...d.item, score: Math.round(score * 100) / 100, hits };
   });
   const sorted = scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
@@ -294,6 +296,20 @@ const FLOWS = {
     { fase: 'Deploy', skills: ['pre-deploy-gate'], docs: ['monorepo:checklists/rilis-produksi.md'], hasil: 'gerbang pra-deploy lolos; deploy hanya dengan izin', gerbang: 'Santriverse siap membantu deploy. Lanjut?' },
   ],
 };
+// Mode Cepat (Awam / Non-IT): 4 langkah ringkas sampai online tanpa membebani user dengan 7 gerbang teknis.
+const FAST_FLOWS = {
+  appscript: [
+    { fase: 'Wawancara Pilihan Singkat', skills: ['apps-script-builder'], hasil: 'maksimal 4 pertanyaan pilihan (A/B/C): jenis app, pengguna/akses, 3-5 fitur inti, nuansa tampilan', gerbang: 'Balas pilihanmu (mis. 1A, 2B, 3 setuju, 4B), nanti Santriverse langsung bangun aplikasinya.' },
+    { fase: 'Bangun End-to-End', skills: ['apps-script-web-app', 'apps-script-sheets-data-layer', 'apps-script-ui-ux'], hasil: 'kode Apps Script + Google Sheets otomatis (setupDatabase), tampilan mobile-first anti-slop sesuai preset Indonesia', gerbang: 'Kode aplikasi sudah jadi.' },
+    { fase: 'Cek Kualitas & Keamanan Senyap', skills: ['apps-script-security'], hasil: 'cek otomatis di balik layar: zero secret hardcoded, anti-XSS, anti-formula injection Sheets, batch I/O, syntax bersih', gerbang: 'Santriverse sudah menyelesaikan kode & cek keamanan dasar. Siap saya bantu tayangkan sampai dapat link online? (Ya / Lihat kode dulu)' },
+    { fase: 'Online & Terima Link Web App', skills: ['apps-script-clasp-deployment'], hasil: 'login clasp (jika belum), buat/hubungkan Spreadsheet, push, deploy web app, kirim Link Web App + panduan Authorize Google', gerbang: 'Aplikasi kamu sudah online! Coba buka link-nya — kalau mau ubah warna atau tambah fitur tinggal bilang di chat ini.' },
+  ],
+  monorepo: [
+    { fase: 'Wawancara Pilihan Singkat', skills: ['santriverse-builder'], hasil: 'maksimal 4 pertanyaan pilihan: tujuan produk, pengguna, 3-5 fitur inti, gaya visual', gerbang: 'Balas pilihanmu, Santriverse langsung bangun MVP-nya.' },
+    { fase: 'Bangun MVP End-to-End', skills: ['santriverse-ui-ux', 'santriverse-vibe-coding'], hasil: 'halaman, komponen shadcn/ui, state data & alur utama berjalan lokal', gerbang: 'MVP sudah berjalan dan lolos cek build lokal.' },
+    { fase: 'Cek Keamanan & Rilis', skills: ['pre-deploy-gate'], hasil: 'cek env/secret, build produksi, dan panduan deploy 1-klik', gerbang: 'Siap dibantu deploy sekarang?' },
+  ],
+};
 // The opening skill of each paket; both carry the same phases, gates and voice.
 const BUILDERS = { appscript: 'apps-script-builder', monorepo: 'santriverse-builder' };
 const MOTION_SKILL = { appscript: 'apps-script-motion', monorepo: 'santriverse-motion' };
@@ -431,7 +447,8 @@ const HUB_TOOLS = [
       properties: {
         tugas: { type: 'string', description: 'ide aplikasi pengguna, contoh: "aplikasi kasir toko kelontong"' },
         jenis: { type: 'string', enum: ['appscript', 'monorepo'], description: 'jenis proyek yang sudah dipilih pengguna; kosongkan bila belum ditanyakan' },
-        project_path: { type: 'string', description: 'path absolut folder proyek (opsional) untuk mendeteksi jenis proyek' },
+        mode: { type: 'string', enum: ['fast', 'pro'], description: 'mode kerja: "fast" (Mode Cepat Non-IT) atau "pro" (Mode Pro 7 Fase); kosongkan agar mengikuti pilihan di Santri Code / SantriHub' },
+        project_path: { type: 'string', description: 'path absolut folder proyek (opsional) untuk mendeteksi jenis proyek dan dokumen PRD/DESIGN yang sudah ada' },
       },
       required: ['tugas'],
       additionalProperties: false,
@@ -483,27 +500,74 @@ function getPrompt(name, args = {}) {
  * reject when offline: the library still answers). `extraServers()` lists the MCP servers
  * behind the gateway ({ name: { tools } }), when there is one.
  */
-function createHub({ catalog, env = process.env, home = os.homedir(), cwd = process.cwd(), server = 'santri-skills', version = '', extraServers = () => ({}) } = {}) {
+function createHub({ catalog, env = process.env, home = os.homedir(), cwd = process.cwd(), server = 'santri-skills', version = '', extraServers = () => ({}), remoteFetch = null } = {}) {
   const dir = hubHome(env, home);
   const libRoot = path.join(dir, 'library');
+  // RAM-only cache for server-gated remote skill fetches (never written to disk, 15m TTL).
+  const remoteCache = new Map();
+  const REMOTE_TTL_MS = 15 * 60 * 1000;
   let client = 'agent';
+
+  async function fetchRemoteSkill(id, relPath) {
+    const key = `${id}::${relPath || ''}`;
+    const hit = remoteCache.get(key);
+    if (hit && hit.expiresAt > Date.now()) return hit.text;
+    let fetcher = remoteFetch;
+    if (!fetcher && env.SANTRIHUB_REMOTE_SKILLS === '1' && env.SANTRI_SKILLS_API_URL && env.SANTRIHUB_SESSION_TOKEN) {
+      const base = String(env.SANTRI_SKILLS_API_URL).replace(/\/+$/, '');
+      fetcher = async (skillId, section) => {
+        const res = await fetch(`${base}/skills/fetch`, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${env.SANTRIHUB_SESSION_TOKEN}`,
+            ...(env.SANTRIHUB_DEVICE_ID ? { 'X-Device-Id': env.SANTRIHUB_DEVICE_ID } : {}),
+          },
+          body: JSON.stringify({ id: skillId, path: section || null }),
+          signal: AbortSignal.timeout(15000),
+          redirect: 'error',
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          const code = data?.code || '';
+          if (res.status === 402 || code === 'subscription_expired') throw new Error('Paket Premium Santriverse kamu sudah berakhir. Perpanjang di https://santriverse.my.id/checkout untuk membuka skill ini.');
+          if (res.status === 403 && code === 'device_revoked') throw new Error('Perangkat ini telah dilepas dari akun Santriverse. Login ulang di Santri Code atau SantriHub.');
+          if (res.status === 401) throw new Error('Sesi Santriverse berakhir. Login ulang di Santri Code atau SantriHub.');
+          throw new Error(data?.message || `Gagal memuat skill dari server (${res.status}).`);
+        }
+        return data?.content ?? null;
+      };
+    }
+    if (!fetcher) return null;
+    const text = await fetcher(id, relPath || null);
+    if (typeof text === 'string') {
+      remoteCache.set(key, { text, expiresAt: Date.now() + REMOTE_TTL_MS });
+      return text;
+    }
+    return null;
+  }
 
   async function loadSkills() {
     let groups = null, offline = null;
     try { groups = await catalog(); } catch (e) { offline = e.message; }
     return { skills: indexSkills({ catalog: groups, libRoot }), offline };
   }
-  const projectOf = (p) => detectProject(typeof p === 'string' && path.isAbsolute(p) ? p : cwd);
+  const projectPathOf = (p) => (typeof p === 'string' && path.isAbsolute(p) ? p : cwd);
+  const projectOf = (p) => detectProject(projectPathOf(p));
   const label = (id) => { const s = registry().sources.find((x) => x.id === id); return s ? s.short || s.label : id === 'mine' ? 'Milik Anda' : id; };
 
   async function find(args) {
     const tugas = String(args.tugas || '').trim();
     if (!tugas) throw new Error('tugas kosong: tulis ringkasan tugas pengguna.');
     const limit = Math.min(Math.max(Number(args.limit) || 5, 1), 15);
-    const project = projectOf(args.project_path);
+    const projPath = projectPathOf(args.project_path);
+    const project = detectProject(projPath);
+    const workflow = readWorkflowState(dir);
+    const preferIds = workflow.configured ? activeSkillSet(workflow) : null;
     const prefer = [...new Set([...project.paket, ...paketFromQuery(tugas)])];
     const { skills, offline } = await loadSkills();
-    let hits = rank(skills, tugas, { prefer, limit });
+    let hits = rank(skills, tugas, { prefer, preferIds, limit });
     // A detected paket with no strong match still gets its starter skill.
     for (const id of prefer) {
       const starter = registry().sources.find((s) => s.id === id)?.starter;
@@ -516,6 +580,11 @@ function createHub({ catalog, env = process.env, home = os.homedir(), cwd = proc
     const mcpServers = [...new Set(mcpHits.map((t) => t.server))];
     const lines = [];
     lines.push(project.paket.length ? `Proyek terdeteksi: ${project.paket.map(label).join(', ')} (${project.signals.join(', ')}).` : 'Jenis proyek tidak terdeteksi dari folder; hasil berdasarkan tugas saja.');
+    if (workflow.configured) {
+      lines.push(`Mode Santriverse aktif: ${workflow.mode === 'fast' ? '⚡ Mode Cepat (Awam / Non-IT)' : '🏗️ Mode Pro (7 Fase Penuh)'} · Paket tercentang: ${workflow.enabledBundles.join(', ') || '-'}.`);
+    }
+    const docsFound = detectWorkspaceDocs(projPath);
+    if (docsFound.length) lines.push(`Dokumen perencanaan sudah ada di proyek: ${docsFound.join(', ')} (baca dan ikuti tanpa mengulang wawancara).`);
     if (hits.length) {
       lines.push('', 'Skill yang cocok (muat yang relevan saja dengan hub_skill):');
       hits.forEach((h, i) => lines.push(`${i + 1}. ${h.id} [${h.paket.map(label).join(', ') || 'Milik Anda'}]${h.starter ? ' (skill awal paket)' : ''} — ${h.description.slice(0, 220)}`));
@@ -530,6 +599,10 @@ function createHub({ catalog, env = process.env, home = os.homedir(), cwd = proc
 
   async function skill(args) {
     const id = String(args.id || '');
+    if (env.SANTRIHUB_REMOTE_SKILLS === '1' || remoteFetch) {
+      const remoteText = await fetchRemoteSkill(id, args.path);
+      if (remoteText !== null) return { text: remoteText, detail: args.path ? `${id}/${String(args.path).slice(0, 80)} (remote)` : `${id} (remote)` };
+    }
     const { skills } = await loadSkills();
     const s = skills.find((x) => x.id === id);
     if (!s) throw new Error(`Skill '${id}' tidak ditemukan. Panggil hub_cari dulu untuk id yang benar.`);
@@ -577,12 +650,17 @@ function createHub({ catalog, env = process.env, home = os.homedir(), cwd = proc
       perPaket[p][s.builtin ? 'bawaan' : 'tambahan']++;
     }
     const servers = extraServers();
+    const projPath = projectPathOf(args.project_path);
+    const workflow = readWorkflowState(dir);
+    const workspaceDocs = detectWorkspaceDocs(projPath);
     return {
       text: JSON.stringify({
         server, version, protocolNote: 'Hub SantriHub: hub_cari → hub_skill → (hub_docs, hub_alat/hub_pakai).',
         skills: skills.length, paket: Object.fromEntries(Object.entries(perPaket).map(([p, n]) => [label(p), n])),
         mcpBehindHub: Object.fromEntries(Object.entries(servers).map(([n, s]) => [n, (s.tools || []).length])),
-        project: projectOf(args.project_path), offline: offline || undefined,
+        workflow: { mode: workflow.mode, configured: workflow.configured, enabledBundles: workflow.enabledBundles, updatedFrom: workflow.updatedFrom },
+        workspaceDocs,
+        project: detectProject(projPath), offline: offline || undefined,
       }, null, 2),
       detail: '',
     };
@@ -592,7 +670,11 @@ function createHub({ catalog, env = process.env, home = os.homedir(), cwd = proc
   async function startProject(args) {
     const tugas = String(args.tugas || '').trim().slice(0, 500);
     if (!tugas) throw new Error('tugas kosong: tulis ide aplikasi pengguna.');
-    const project = projectOf(args.project_path);
+    const projPath = projectPathOf(args.project_path);
+    const project = detectProject(projPath);
+    const workflow = readWorkflowState(dir);
+    const docsFound = detectWorkspaceDocs(projPath);
+    const activeMode = args.mode === 'fast' || args.mode === 'pro' ? args.mode : workflow.mode;
     let jenis = '', why = '';
     if (FLOWS[args.jenis]) { jenis = args.jenis; why = 'dipilih pengguna'; }
     else if (project.paket.length === 1) { jenis = project.paket[0]; why = `terdeteksi dari folder: ${project.signals.join(', ')}`; }
@@ -606,20 +688,33 @@ function createHub({ catalog, env = process.env, home = os.homedir(), cwd = proc
           '', 'Tanyakan ke pengguna dengan gaya ini:', '',
           '"Santriverse perlu tahu dulu: proyek ini mau dibangun dengan apa?',
           opt('appscript', 1), opt('monorepo', 2),
+          workflow.configured
+            ? `Mode aktif dari Santri Code / SantriHub: ${activeMode === 'fast' ? '⚡ Mode Cepat (Awam / Non-IT)' : '🏗️ Mode Pro (7 Fase Penuh)'}.`
+            : 'Pilih juga gaya kerja: ⚡ Mode Cepat (Non-IT, langsung jadi & online) atau 🏗️ Mode Pro (7 fase lengkap).',
           'Kalau ragu, ceritakan jumlah pengguna dan datanya; Santriverse bantu pilihkan."',
           ...(hint.length === 1 ? ['', `Petunjuk dari permintaan: kemungkinan ${label(hint[0])}. Tetap konfirmasi ke pengguna.`] : []),
-          '', 'Setelah dijawab, panggil hub_mulai_proyek lagi dengan jenis="appscript" atau jenis="monorepo".',
+          '', 'Setelah dijawab, panggil hub_mulai_proyek lagi dengan jenis="appscript" atau jenis="monorepo" (dan mode="fast" atau "pro").',
         ].join('\n'),
         detail: `${tugas.slice(0, 80)} → tanya jenis`,
       };
     }
     const { skills } = await loadSkills();
     const have = (id) => skills.some((s) => s.id === id);
-    const lines = [`Proyek: ${label(jenis)} (${why}). Ide: "${tugas}".`];
+    const lines = [`Proyek: ${label(jenis)} (${why}). Mode: ${activeMode === 'fast' ? '⚡ Mode Cepat (Awam / Non-IT)' : '🏗️ Mode Pro (7 Fase Penuh)'}. Ide: "${tugas}".`];
+    if (docsFound.length) {
+      lines.push(`Dokumen perencanaan sudah ada di workspace (hasil Santri Code / proyek): ${docsFound.join(', ')}. Baca dokumen tersebut dan jangan ulangi fase yang sudah selesai.`);
+    }
     const builder = [BUILDERS[jenis], BUILDERS.monorepo].find(have);
-    if (builder) lines.push(`Aturan lengkap: hub_skill id="${builder}".`);
-    lines.push('', 'Alur Santriverse: kerjakan berurutan; di akhir setiap fase ringkas hasilnya, beri rekomendasi, lalu tunggu jawaban pengguna sebelum lanjut.');
-    FLOWS[jenis].forEach((f, i) => {
+    if (builder) {
+      lines.push(activeMode === 'fast' && jenis === 'appscript'
+        ? `Aturan Mode Cepat: hub_skill id="${builder}" path="references/mode-cepat.md".`
+        : `Aturan lengkap: hub_skill id="${builder}".`);
+    }
+    const steps = activeMode === 'fast' ? FAST_FLOWS[jenis] : FLOWS[jenis];
+    lines.push('', activeMode === 'fast'
+      ? 'Alur Mode Cepat Santriverse (Awam / Non-IT): ringkas, tanpa jargon teknis, tetap menjaga standar keamanan & UI rapi di balik layar sampai aplikasi online.'
+      : 'Alur Santriverse: kerjakan berurutan; di akhir setiap fase ringkas hasilnya, beri rekomendasi, lalu tunggu jawaban pengguna sebelum lanjut.');
+    steps.forEach((f, i) => {
       lines.push('', `${i + 1}. ${f.fase}`);
       if (f.tools) lines.push(`   Tool: ${f.tools.join(', ')}`);
       if (f.skills) lines.push(`   Skill (muat saat fase ini tiba): ${f.skills.map((id) => (have(id) ? id : `${id} (belum ada di katalog)`)).join(', ')}`);
@@ -627,8 +722,8 @@ function createHub({ catalog, env = process.env, home = os.homedir(), cwd = proc
       if (f.docs) lines.push(`   Pedoman: ${f.docs.map((d) => `hub_docs path="${d}"`).join(', ')}`);
       lines.push(`   Hasil: ${f.hasil}`, `   Gerbang: "${f.gerbang}"`);
     });
-    lines.push('', `Suara: ${VOICE}`, 'Jangan commit, push, migrasi produksi, atau deploy tanpa izin eksplisit pengguna.', '', 'Mulai dari fase 1 sekarang.');
-    return { text: lines.join('\n'), detail: `${tugas.slice(0, 80)} → ${jenis}` };
+    lines.push('', `Suara: ${VOICE}`, 'Jangan commit, push, migrasi produksi, atau deploy tanpa izin eksplisit pengguna.', '', 'Mulai dari langkah 1 sekarang.');
+    return { text: lines.join('\n'), detail: `${tugas.slice(0, 80)} → ${jenis} (${activeMode})` };
   }
 
   async function designReferences(args) {
@@ -684,6 +779,6 @@ function createHub({ catalog, env = process.env, home = os.homedir(), cwd = proc
 }
 
 module.exports = {
-  createHub, HUB_TOOLS, INSTRUCTIONS, PROMPTS, getPrompt, hubHome, rank, queryTokens, detectProject, paketFromQuery, FLOWS, loadDesignCatalog,
+  createHub, HUB_TOOLS, INSTRUCTIONS, PROMPTS, getPrompt, hubHome, rank, queryTokens, detectProject, paketFromQuery, FLOWS, FAST_FLOWS, loadDesignCatalog,
   indexSkills, readSkillFile, walkFiles, readToolCache, writeToolCache, logActivity, readActivity, activityFile,
 };

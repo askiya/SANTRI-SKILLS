@@ -1,8 +1,8 @@
 {
   "name": "santri-code",
   "displayName": "Santri Code",
-  "description": "AI Flow Studio Santriverse di editor: susun PRD, ARCHITECTURE.md, SDLC, dan DESIGN.md lalu simpan langsung ke project (khusus Member Premium).",
-  "version": "0.1.7",
+  "description": "AI Flow Studio + Skills & Mode Studio Santriverse di editor: susun PRD/ARCHITECTURE/DESIGN.md, pilih Mode Cepat (Non-IT) atau Mode Pro (7 Fase), centang paket skill, dan sinkronkan otomatis ke IDE (khusus Member Premium).",
+  "version": "0.2.0",
   "publisher": "santriverse",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -110,6 +110,21 @@
         "command": "santriCode.startSdlc",
         "title": "Mulai SDLC Lifecycle Plan",
         "category": "Santri Code"
+      },
+      {
+        "command": "santriCode.openSkills",
+        "title": "Buka Skills & Mode",
+        "category": "Santri Code"
+      },
+      {
+        "command": "santriCode.syncSkills",
+        "title": "Pasang / Perbarui Skill ke IDE",
+        "category": "Santri Code"
+      },
+      {
+        "command": "santriCode.releaseDevice",
+        "title": "Keluar dan Lepas Komputer Ini",
+        "category": "Santri Code"
       }
     ],
     "menus": {
@@ -125,9 +140,24 @@
           "group": "navigation@2"
         },
         {
+          "command": "santriCode.openSkills",
+          "when": "view == santriCode.chat",
+          "group": "overflow@1"
+        },
+        {
+          "command": "santriCode.syncSkills",
+          "when": "view == santriCode.chat",
+          "group": "overflow@2"
+        },
+        {
+          "command": "santriCode.releaseDevice",
+          "when": "view == santriCode.chat",
+          "group": "overflow@3"
+        },
+        {
           "command": "santriCode.logout",
           "when": "view == santriCode.chat",
-          "group": "overflow"
+          "group": "overflow@4"
         }
       ],
       "editor/title": [

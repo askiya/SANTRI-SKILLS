@@ -325,3 +325,53 @@ test('tier-2 Apps Script skills: Indonesian queries route directly to migration/
     assert.match(text(reply(4)), /^1\. apps-script-analytics-reporting \[Apps Script\]/m);
   } finally { fs.rmSync(fx.root, { recursive: true, force: true }); }
 });
+
+test('workflow mode (Mode Cepat vs Mode Pro), workspace docs detection, and remote server-gated skill fetch', async () => {
+  const workflowMode = require('../src/workflow-mode');
+  const fx = fixture();
+  try {
+    write(path.join(fx.project, 'PRD.md'), '# PRD Absensi\n');
+    workflowMode.writeWorkflowState(fx.home, { mode: 'fast', enabledBundles: ['starter', 'pesantren-sekolah'], updatedFrom: 'santri-code' });
+
+    const reply = serve(fx, [
+      { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'Antigravity' } } },
+      call(2, 'hub_status', { project_path: fx.project }),
+      call(3, 'hub_mulai_proyek', { tugas: 'web app absensi santri', jenis: 'appscript', project_path: fx.project }),
+      call(4, 'hub_mulai_proyek', { tugas: 'web app absensi santri', jenis: 'appscript', mode: 'pro', project_path: fx.project }),
+    ]);
+
+    const st = JSON.parse(text(reply(2)));
+    assert.equal(st.workflow.mode, 'fast');
+    assert.equal(st.workflow.configured, true);
+    assert.deepEqual(st.workspaceDocs, ['PRD.md']);
+
+    const fastFlow = text(reply(3));
+    assert.match(fastFlow, /Mode Cepat/);
+    assert.match(fastFlow, /references\/mode-cepat\.md/);
+    assert.match(fastFlow, /PRD\.md/);
+
+    const proFlow = text(reply(4));
+    assert.match(proFlow, /Mode Pro/);
+    assert.match(proFlow, /1\. PRD/);
+    assert.match(proFlow, /7\. Deploy/);
+
+    // Server-gated remote fetch: RAM-only cache (fetched once for two reads, never written to disk).
+    let remoteCalls = 0;
+    const remoteHub = hub.createHub({
+      catalog: async () => [],
+      home: fx.root,
+      env: { SANTRIHUB_HOME: fx.home },
+      remoteFetch: async (id, rel) => {
+        remoteCalls++;
+        if (id === 'premium-secret-skill') return `# Remote ${id}${rel ? ` (${rel})` : ''}`;
+        return null;
+      },
+    });
+    const first = await remoteHub.call('hub_skill', { id: 'premium-secret-skill' });
+    const second = await remoteHub.call('hub_skill', { id: 'premium-secret-skill' });
+    assert.equal(first, '# Remote premium-secret-skill');
+    assert.equal(second, '# Remote premium-secret-skill');
+    assert.equal(remoteCalls, 1, 'RAM-only cache serves repeated reads without hitting server again');
+    assert.equal(fs.existsSync(path.join(fx.home, 'library', 'skills', 'premium-secret-skill')), false, 'never written to disk');
+  } finally { fs.rmSync(fx.root, { recursive: true, force: true }); }
+});

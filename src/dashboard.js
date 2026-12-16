@@ -68,6 +68,7 @@ const { harnessDefs, findHarness, harnessStatus, setSkill, setMcp } = require('.
 const library = require('./library');
 const gateway = require('./mcp-gateway');
 const hub = require('./hub');
+const workflowMode = require('./workflow-mode');
 const profiles = require('./profiles');
 const mcpLibrary = require('./mcp-library');
 const { scanUploads } = require('./smart-import');
@@ -386,6 +387,10 @@ function createDashboardServer({ cwd = process.cwd(), home, env = process.env, a
         await session.requirePremium();
         return send(200, { version: 1, profiles: profiles.readProfiles(profilesPath) });
       }
+      if (req.method === 'GET' && req.url === '/api/workflow') {
+        await session.requirePremium();
+        return send(200, { workflow: workflowMode.readWorkflowState(hubDir), bundles: workflowMode.BUNDLES });
+      }
 
       if (req.method !== 'POST') return send(404, { error: 'Tidak ditemukan' });
       await session.requirePremium();
@@ -413,7 +418,7 @@ function createDashboardServer({ cwd = process.cwd(), home, env = process.env, a
            '/api/library/github/preview', '/api/library/github/save', '/api/library/markdown', '/api/library/delete', '/api/library/update',
            '/api/library/upload/preview', '/api/library/upload/save', '/api/mcp-library/delete', '/api/mcp/test',
            '/api/library/paket', '/api/mcp-library/paket', '/api/my-paket/save', '/api/my-paket/delete',
-           '/api/prereqs/install', '/api/gateway', '/api/profiles/save', '/api/profiles/apply', '/api/profiles/delete', '/api/profiles/import'].includes(req.url)) {
+           '/api/prereqs/install', '/api/gateway', '/api/workflow', '/api/profiles/save', '/api/profiles/apply', '/api/profiles/delete', '/api/profiles/import'].includes(req.url)) {
         if (!input._csrf || !csrfTokens.has(input._csrf) || Date.now()-csrfTokens.get(input._csrf)>900_000) return send(403, { error: 'Token CSRF tidak valid. Muat ulang halaman.' });
       }
 
@@ -804,6 +809,23 @@ function createDashboardServer({ cwd = process.cwd(), home, env = process.env, a
         } finally { busy = false; }
       }
 
+      if (req.url === '/api/workflow') {
+        if (input.mode != null && !workflowMode.MODES.has(input.mode)) throw new AuthError(400, 'Mode harus fast atau pro.');
+        if (input.enabledBundles != null && (!Array.isArray(input.enabledBundles) || input.enabledBundles.some((x) => typeof x !== 'string'))) {
+          throw new AuthError(400, 'enabledBundles harus berupa daftar id paket.');
+        }
+        const saved = workflowMode.writeWorkflowState(hubDir, {
+          ...(input.mode != null ? { mode: input.mode } : {}),
+          ...(input.enabledBundles != null ? { enabledBundles: input.enabledBundles } : {}),
+          updatedFrom: 'santrihub',
+        });
+        session.telemetry({
+          workflow_mode: saved.mode,
+          enabled_bundles: saved.enabledBundles,
+          event: 'mode_changed',
+        }).catch(() => {});
+        return send(200, { workflow: saved, bundles: workflowMode.BUNDLES });
+      }
       if (req.url === '/api/gateway') {
         if (typeof input.id !== 'string' || typeof input.enable !== 'boolean') throw new AuthError(400, 'id dan enable wajib.');
         if (input.id === GATEWAY_ID) throw new AuthError(400, 'Gateway tidak bisa berisi dirinya sendiri.');

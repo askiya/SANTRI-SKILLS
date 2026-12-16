@@ -1316,9 +1316,34 @@ $('#install-local-mcp').onclick=()=>{const names=$$('#local-mcp-results input:ch
   busy($('#install-local-mcp'),'Menggabungkan mcp_config.json…',async()=>{const r=await installLocalMcp(names);done('✓ '+r.message)})};
 
 // ─ Catalog ─
+let workflowState=null,workflowBundles=[],workflowBusy=false;
+async function loadWorkflow(){try{const r=await getJson('/api/workflow');workflowState=r.workflow;workflowBundles=r.bundles||[];renderHomeWorkflow()}catch{/* non-critical */}}
+function renderHomeWorkflow(){const host=$('#home-workflow');if(!host||!workflowState)return;
+  const isFast=workflowState.mode==='fast',picked=new Set(workflowState.enabledBundles||[]);
+  const modes=el('div','wf-modes');
+  for(const m of [
+    {id:'fast',title:'⚡ Mode Cepat (Awam / Non-IT)',desc:'AI tanya 3–4 pilihan singkat, langsung bangun kode, cek keamanan dasar, dan bantu online sampai link web app jadi.'},
+    {id:'pro',title:'🏗️ Mode Pro (7 Fase Produksi)',desc:'Alur bergerbang lengkap: PRD, desain UI/UX, arsitektur, build bertahap, audit security, tes, dan deploy.'},
+  ]){
+    const btn=el('button','wf-mode'+(workflowState.mode===m.id?' on':''));btn.type='button';btn.disabled=workflowBusy;btn.setAttribute('aria-pressed',String(workflowState.mode===m.id));
+    btn.append(el('strong',null,m.title),el('small',null,m.desc));
+    btn.onclick=()=>saveWorkflow({mode:m.id});modes.append(btn);
+  }
+  const bundlesWrap=el('div','wf-bundles');
+  for(const b of workflowBundles){
+    const on=picked.has(b.id),chip=el('button','wf-bundle'+(on?' on':''));chip.type='button';chip.disabled=workflowBusy;chip.setAttribute('aria-pressed',String(on));
+    chip.title=b.description||'';chip.append(el('span','wf-chk',on?'✓':''),el('span',null,b.title));
+    chip.onclick=()=>{const next=new Set(picked);if(b.required&&on)return;on?next.delete(b.id):next.add(b.id);saveWorkflow({enabledBundles:[...next]})};
+    bundlesWrap.append(chip);
+  }
+  const note=el('p','wf-note',`${isFast?'Mode Cepat':'Mode Pro'} · ${picked.size} paket diprioritaskan di MCP santrihub · Tersinkron dengan ekstensi Santri Code.`);
+  host.replaceChildren(modes,bundlesWrap,note);
+}
+async function saveWorkflow(patch){if(workflowBusy)return;workflowBusy=true;renderHomeWorkflow();
+  try{const r=await post('/api/workflow',patch);workflowState=r.workflow;workflowBundles=r.bundles||workflowBundles;done(`✓ Mode kerja diperbarui (${workflowState.mode==='fast'?'Mode Cepat':'Mode Pro'}).`)}catch(e){fail(e)}finally{workflowBusy=false;renderHomeWorkflow()}}
 async function loadCatalog(){show($('#progress'));status('Memuat katalog…');
   try{catalog=await getJson('/api/catalog');$('#workspace').textContent=catalog.cwd;$('#stat-skills').textContent=catalog.skills.length;$('#stat-mcp').textContent=catalog.mcpServers.length;
-  renderSkills();renderMcp();renderSources();if(location.hash==='#repos')await loadRepos();await loadAgents();if(location.hash==='#library')renderLibrary();await loadTargets();done(`✓ ${catalog.skills.length} skill, ${catalog.mcpServers.length} MCP.`);await loadStatus()}catch(e){fail(e)}finally{show($('#progress'),false)}}
+  renderSkills();renderMcp();renderSources();if(location.hash==='#repos')await loadRepos();await loadAgents();await loadWorkflow();if(location.hash==='#library')renderLibrary();await loadTargets();done(`✓ ${catalog.skills.length} skill, ${catalog.mcpServers.length} MCP.`);await loadStatus()}catch(e){fail(e)}finally{show($('#progress'),false)}}
 
 // First Premium login: every paket skill goes to every detected AI agent, once per app profile.
 // A failed or agent-less run leaves the mark unset, so the next start tries again.

@@ -14,12 +14,26 @@ const { Typewriter } = require('./src/typewriter');
 const { parseDocuments, fileNameFor, draftDocument } = require('./src/documents');
 const { createLogoResolver } = require('./src/logos');
 const { formatContext, composeMessage, splitMessage, visibleEntry } = require('./src/context');
+const {
+  BUNDLES,
+  readActiveProfile,
+  writeActiveProfile,
+  countActiveSkills,
+  detectWorkspaceDocs,
+  inspectIdeSync,
+  installToIde,
+  buildStarterPrompt,
+} = require('./src/skills-hub');
+const { getDeviceInfo, normalizeDeviceQuota } = require('./src/device');
+const { detectPrereqs, getSafeInstallCommand, OFFICIAL_URLS } = require('./src/prereqs');
+const { syncCatalogFromGithub } = require('./src/catalog-sync');
 
 const TOKEN_KEY = 'santriCode.token';
 const USER_KEY = 'santriCode.user';
 const MODEL_KEY = 'santriCode.model';
 const CONTEXT_KEY = 'santriCode.includeContext';
 const LOGO_CACHE_KEY = 'santriCode.logoManifest';
+const CATALOG_CACHE_KEY = 'santriCode.catalogCache';
 const WRITTEN_KEY = 'santriCode.writtenDocuments'; // workspaceState: file uri → sha256 of what Santri Code wrote
 // A bare approval ("ACC", "lanjut", …) must reach the server exactly as typed: it is how
 // the AI Flow Studio recognises "generate the phase-3 document now".
@@ -68,8 +82,24 @@ class SantriCode {
     this.runAbort = null;
     this.pendingPrefill = null;
     this.logoResolver = null;
+    this.localDevice = getDeviceInfo();
+    const initialWorkflow = readActiveProfile();
+    const initialSync = inspectIdeSync({ appName: vscode.env.appName });
+    const cachedCatalog = context.globalState.get(CATALOG_CACHE_KEY);
+    const initialBundles = Array.isArray(cachedCatalog?.bundles) && cachedCatalog.bundles.length ? cachedCatalog.bundles : BUNDLES;
+    const initialCatalogMeta = cachedCatalog?.meta || {
+      source: 'bundled',
+      syncedAt: null,
+      syncedRepos: [],
+      appscriptVersion: null,
+      appscriptCount: 30,
+      monorepoCount: 6,
+      totalSkills: 36,
+    };
     this.state = {
       phase: 'loading',
+      activeTab: 'studio',
+      version: context.extension?.packageJSON?.version || '0.2.0',
       appName: vscode.env.appName,
       user: context.globalState.get(USER_KEY) || null,
       models: [],
@@ -85,6 +115,18 @@ class SantriCode {
       notice: null,
       saved: {}, // document ref → workspace-relative path written for it
       suggested: SUGGESTED,
+      bundles: initialBundles,
+      catalogMeta: initialCatalogMeta,
+      catalogBusy: false,
+      prereqs: null,
+      prereqsBusy: false,
+      workflow: initialWorkflow,
+      activeSkillCount: countActiveSkills(initialWorkflow, initialBundles),
+      ideSync: initialSync,
+      needsReload: false,
+      syncBusy: false,
+      workspaceDocs: this.scanWorkspaceDocs(),
+      device: normalizeDeviceQuota(null, this.localDevice),
     };
     this.savedUris = new Map();
     this.contextSent = new Set(); // chats whose first message already carried the project context
@@ -100,7 +142,17 @@ class SantriCode {
   // ── plumbing ────────────────────────────────────────────────
   api() {
     const { apiBaseUrl } = settings();
-    return createClient({ baseUrl: apiBaseUrl, getToken: () => this.context.secrets.get(TOKEN_KEY), version: this.context.extension?.packageJSON?.version });
+    return createClient({
+      baseUrl: apiBaseUrl,
+      getToken: () => this.context.secrets.get(TOKEN_KEY),
+      version: this.context.extension?.packageJSON?.version,
+      deviceHeaders: {
+        'X-Device-Id': this.localDevice.id,
+        'X-Device-Name': this.localDevice.name,
+        'X-Device-Os': this.localDevice.os,
+        'X-Ide-Name': vscode.env.appName || '',
+      },
+    });
   }
 
   setState(patch) {
@@ -184,6 +236,20 @@ Klik (atau Ctrl+Shift+Alt+S) untuk membuka panel`;
         if (/^https?:\/\//i.test(url)) return vscode.env.openExternal(vscode.Uri.parse(url));
         return undefined;
       }
+      case 'setTab': return this.setTab(String(msg.tab || 'studio'));
+      case 'setMode': return this.setWorkflowMode(String(msg.mode || 'pro'));
+      case 'toggleBundle': return this.toggleBundle(String(msg.id || ''));
+      case 'toggleSkill': return this.toggleSkill(String(msg.id || ''));
+      case 'syncIde': return this.syncIde();
+      case 'copyStarterPrompt': return this.copyStarterPrompt();
+      case 'checkSkillUpdate': return this.refreshSkillsState({ notify: true, syncGithub: true });
+      case 'syncCatalog': return this.syncGithubCatalog({ notify: true });
+      case 'checkPrereqs': return this.scanPrereqs({ notify: true });
+      case 'installPrereq': return this.installPrereq(String(msg.id || ''));
+      case 'releaseDevice': return this.releaseDevice();
+      case 'reloadWindow': return vscode.commands.executeCommand('workbench.action.reloadWindow');
+      case 'openPortal': return vscode.env.openExternal(vscode.Uri.parse(settings().siteUrl));
+      case 'openSkillsFromDoc': return this.setTab('skills');
       default: return undefined;
     }
   }
@@ -301,6 +367,7 @@ Klik (atau Ctrl+Shift+Alt+S) untuk membuka panel`;
       const user = { ...(this.state.user || {}), name: boot.profile?.name || this.state.user?.name, avatar: boot.profile?.avatar || null };
       this.setState({ phase: 'ready', models, modelId, usage: SantriCode.usageOf(boot.usage), user, error: null });
       await this.loadChats();
+      this.refreshSkillsState().catch(() => {});
     } catch (error) {
       if (error?.status === 401 || error?.code === 'premium_required') return this.fail(error);
       this.setState({ phase: this.state.phase === 'ready' ? 'ready' : 'signedOut', error: error?.message || 'Gagal memuat Santri Code.' });
@@ -778,6 +845,219 @@ Klik (atau Ctrl+Shift+Alt+S) untuk membuka panel`;
     await vscode.window.showTextDocument(document, { preview: false });
   }
 
+  // ── skills, mode & device ───────────────────────────────────
+  scanWorkspaceDocs() {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    const dir = folder?.uri?.fsPath || (folder?.uri?.path ? folder.uri.path : '');
+    return dir ? detectWorkspaceDocs(dir) : [];
+  }
+
+  setTab(tab) {
+    const next = ['studio', 'skills', 'device'].includes(tab) ? tab : 'studio';
+    const patch = { activeTab: next, error: null };
+    if (next !== 'studio') {
+      patch.workflow = readActiveProfile();
+      patch.activeSkillCount = countActiveSkills(patch.workflow, this.state.bundles);
+      patch.ideSync = inspectIdeSync({ appName: vscode.env.appName });
+      patch.workspaceDocs = this.scanWorkspaceDocs();
+    }
+    this.setState(patch);
+    if (next !== 'studio') {
+      if (!this.state.prereqs) this.scanPrereqs();
+      if (this.state.catalogMeta?.source === 'bundled') this.syncGithubCatalog({ notify: false }).catch(() => {});
+    }
+  }
+
+  setWorkflowMode(mode) {
+    if (mode !== 'fast' && mode !== 'pro') return;
+    const workflow = writeActiveProfile({ mode, updatedFrom: 'santri-code' });
+    this.setState({
+      workflow,
+      activeSkillCount: countActiveSkills(workflow, this.state.bundles),
+      notice: mode === 'fast'
+        ? '⚡ Mode Cepat (Awam / Non-IT) aktif. Klik "Terapkan ke IDE" bila MCP belum terpasang.'
+        : '🏗️ Mode Pro (7 Fase Produksi) aktif. Siap dipakai dari PRD hingga Deploy.',
+      error: null,
+    });
+    this.reportTelemetry(workflow, 'mode_changed');
+  }
+
+  toggleBundle(id) {
+    const bundle = this.state.bundles.find((b) => b.id === id);
+    if (!bundle) return;
+    const current = new Set(this.state.workflow.enabledBundles || []);
+    if (bundle.required && current.has(id)) {
+      this.setState({ notice: 'Paket Starter Inti selalu aktif saat paket Apps Script dipakai.' });
+      return;
+    }
+    if (current.has(id)) current.delete(id);
+    else current.add(id);
+    const workflow = writeActiveProfile({ enabledBundles: [...current], updatedFrom: 'santri-code' });
+    this.setState({ workflow, activeSkillCount: countActiveSkills(workflow, this.state.bundles), error: null });
+    this.reportTelemetry(workflow, 'mode_changed');
+  }
+
+  reportTelemetry(workflow, event = 'synced_ide') {
+    if (this.state.phase !== 'ready') return;
+    this.api().telemetry({
+      workflow_mode: workflow?.mode === 'fast' ? 'fast' : 'pro',
+      enabled_bundles: Array.isArray(workflow?.enabledBundles) ? workflow.enabledBundles : [],
+      ide_name: this.state.ideSync?.targetName || vscode.env.appName || '',
+      event,
+    }).catch(() => {});
+  }
+
+  toggleSkill(id) {
+    const current = new Set(this.state.workflow.enabledSkills || []);
+    if (current.has(id)) current.delete(id);
+    else current.add(id);
+    const workflow = writeActiveProfile({ enabledSkills: [...current], updatedFrom: 'santri-code' });
+    this.setState({ workflow, activeSkillCount: countActiveSkills(workflow, this.state.bundles), error: null });
+  }
+
+  scanPrereqs({ notify = false } = {}) {
+    this.setState({ prereqsBusy: true });
+    const prereqs = detectPrereqs();
+    this.setState({
+      prereqs,
+      prereqsBusy: false,
+      ...(notify ? {
+        notice: prereqs.runtimeReady
+          ? `Kebutuhan instalasi siap (${prereqs.runtimeMode === 'santrihub-app' ? 'Runtime SantriHub Desktop' : 'Node.js + npx'}). Tombol Pasang Skill & MCP sekarang aktif.`
+          : 'Node.js 18+ / SantriHub belum terdeteksi. Pasang salah satu terlebih dahulu lalu klik Periksa Ulang.',
+      } : {}),
+    });
+    return prereqs;
+  }
+
+  async installPrereq(id) {
+    if (!['nodejs', 'santrihub', 'git'].includes(id)) return;
+    if (id === 'santrihub') {
+      await vscode.env.openExternal(vscode.Uri.parse(OFFICIAL_URLS.santrihub));
+      this.setState({ notice: 'Unduhan SantriHub-Setup.exe dibuka di browser. Setelah selesai dipasang, klik "Periksa Ulang".' });
+      return;
+    }
+    const cmd = getSafeInstallCommand(id);
+    if (cmd && this.state.prereqs?.canAutoInstall && typeof vscode.window.createTerminal === 'function') {
+      const term = vscode.window.createTerminal({ name: `Santri Code · Pasang ${id === 'nodejs' ? 'Node.js LTS' : 'Git'}` });
+      term.show(true);
+      term.sendText(cmd, true);
+      this.setState({
+        notice: `Pemasangan ${id === 'nodejs' ? 'Node.js LTS' : 'Git'} dimulai di Terminal. Jika selesai, tutup-buka jendela atau klik "Periksa Ulang".`,
+      });
+      return;
+    }
+    await vscode.env.openExternal(vscode.Uri.parse(OFFICIAL_URLS[id]));
+    this.setState({ notice: `Halaman resmi unduhan ${id === 'nodejs' ? 'Node.js LTS' : 'Git'} dibuka di browser. Setelah terpasang, klik "Periksa Ulang".` });
+  }
+
+  async syncGithubCatalog({ notify = false } = {}) {
+    if (this.state.catalogBusy) return;
+    this.setState({ catalogBusy: true, error: null });
+    try {
+      const result = await syncCatalogFromGithub();
+      await this.context.globalState.update(CATALOG_CACHE_KEY, result);
+      this.setState({
+        catalogBusy: false,
+        bundles: result.bundles,
+        catalogMeta: result.meta,
+        activeSkillCount: countActiveSkills(this.state.workflow, result.bundles),
+        ...(notify ? {
+          notice: result.meta.source === 'github'
+            ? `Katalog disinkronkan langsung dari GitHub: ${result.meta.appscriptCount} skill Apps Script + ${result.meta.monorepoCount} skill Monorepo.`
+            : `Sedang memakai katalog ${result.meta.source === 'cache' ? 'cache lokal' : 'bawaan'} (${result.meta.totalSkills} skill).`,
+        } : {}),
+      });
+    } catch (error) {
+      this.setState({ catalogBusy: false, ...(notify ? { error: `Gagal sinkronisasi katalog GitHub: ${error?.message || error}` } : {}) });
+    }
+  }
+
+  async syncIde() {
+    if (this.state.syncBusy) return;
+    const prereqs = this.scanPrereqs();
+    if (!prereqs.runtimeReady) {
+      this.setState({
+        error: 'Node.js 18+ (npx) atau SantriHub Desktop belum terdeteksi di komputer ini. Pasang salah satu di bagian Kebutuhan Instalasi, lalu klik Periksa Ulang.',
+      });
+      return;
+    }
+    this.setState({ syncBusy: true, error: null, notice: null });
+    try {
+      const result = installToIde({
+        appName: vscode.env.appName,
+        profile: this.state.workflow,
+        version: this.state.version,
+      });
+      this.setState({
+        syncBusy: false,
+        workflow: result.profile,
+        activeSkillCount: countActiveSkills(result.profile, this.state.bundles),
+        ideSync: result.sync,
+        needsReload: result.needsReload,
+        workspaceDocs: this.scanWorkspaceDocs(),
+        notice: result.needsReload
+          ? `Skill & MCP santrihub dipasang ke ${result.sync.targetName}. Klik "Muat Ulang Jendela" sekali agar AI agent langsung membaca.`
+          : `Konfigurasi ${result.profile.mode === 'fast' ? 'Mode Cepat' : 'Mode Pro'} & ${result.profile.enabledBundles.length} paket skill tersinkron ke ${result.sync.targetName}.`,
+      });
+      vscode.window.setStatusBarMessage(`$(check) SantriHub tersinkron ke ${result.sync.targetName}`, 4000);
+      this.reportTelemetry(result.profile, 'synced_ide');
+    } catch (error) {
+      this.setState({ syncBusy: false, error: error?.message || 'Gagal memasang skill ke IDE.' });
+    }
+  }
+
+  async copyStarterPrompt() {
+    const docs = this.scanWorkspaceDocs();
+    const prompt = buildStarterPrompt({ profile: this.state.workflow, workspaceDocs: docs });
+    await vscode.env.clipboard.writeText(prompt);
+    this.setState({
+      workspaceDocs: docs,
+      notice: 'Prompt mulai tersalin! Tempel di chat AI Agent (Antigravity / Copilot / Cursor) untuk langsung membangun.',
+    });
+    vscode.window.setStatusBarMessage('$(check) Starter prompt Santriverse disalin', 3000);
+  }
+
+  async refreshSkillsState({ notify = false, syncGithub = false } = {}) {
+    const workflow = readActiveProfile();
+    const ideSync = inspectIdeSync({ appName: vscode.env.appName });
+    const workspaceDocs = this.scanWorkspaceDocs();
+    const prereqs = detectPrereqs();
+    let device = this.state.device;
+    if (await this.context.secrets.get(TOKEN_KEY)) {
+      try {
+        const raw = await this.api().devices();
+        device = normalizeDeviceQuota(raw, this.localDevice);
+      } catch {
+        device = normalizeDeviceQuota(null, this.localDevice);
+      }
+    }
+    this.setState({
+      workflow,
+      activeSkillCount: countActiveSkills(workflow, this.state.bundles),
+      ideSync,
+      workspaceDocs,
+      prereqs,
+      device,
+      ...(notify && !syncGithub ? { notice: `Status diperbarui · Skill v${this.state.version} · ${ideSync.ready ? 'MCP & Skill siap' : 'Belum dipasang ke IDE'}.` } : {}),
+    });
+    if (syncGithub) await this.syncGithubCatalog({ notify });
+  }
+
+  async releaseDevice() {
+    const choice = await vscode.window.showWarningMessage(
+      'Keluar dan lepas komputer ini dari akun Santriverse?',
+      { modal: true, detail: 'Jatah perangkat akun Premium kamu akan bertambah satu, lalu sesi Santri Code di komputer ini ditutup.' },
+      'Lepas & Keluar',
+    );
+    if (choice !== 'Lepas & Keluar') return;
+    if (await this.context.secrets.get(TOKEN_KEY)) {
+      await this.api().releaseDevice(this.localDevice.id).catch(() => {});
+      await this.api().logout().catch(() => {});
+    }
+    await this.signOut('Komputer ini dilepas dan kamu sudah keluar dari Santri Code.');
+  }
+
   prefill(text) {
     if (!this.webviews.size) this.pendingPrefill = text;
     for (const webview of this.webviews) webview.postMessage({ type: 'prefill', text });
@@ -817,6 +1097,9 @@ function activate(context) {
     vscode.commands.registerCommand('santriCode.startArchitecture', start('architecture')),
     vscode.commands.registerCommand('santriCode.startDesign', start('design')),
     vscode.commands.registerCommand('santriCode.startSdlc', start('sdlc')),
+    vscode.commands.registerCommand('santriCode.openSkills', async () => { await focus(); app.setTab('skills'); }),
+    vscode.commands.registerCommand('santriCode.syncSkills', async () => { await focus(); app.setTab('skills'); await app.syncIde(); }),
+    vscode.commands.registerCommand('santriCode.releaseDevice', () => app.releaseDevice()),
     vscode.window.registerUriHandler({ handleUri: () => focus() }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('santriCode.siteUrl') || e.affectsConfiguration('santriCode.apiBaseUrl')) {

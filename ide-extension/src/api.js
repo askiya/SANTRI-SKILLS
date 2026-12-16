@@ -14,6 +14,8 @@ class ApiError extends Error {
 
 function messageFor(status, data) {
   if (data?.code === 'premium_required') return 'Santri Code khusus member Premium Santriverse.';
+  if (data?.code === 'device_revoked') return data.message || 'Perangkat ini telah dicabut aksesnya oleh admin Santriverse.';
+  if (data?.code === 'device_limit_reached') return data.message || 'Batas perangkat aktif sudah tercapai. Lepas perangkat lama terlebih dahulu.';
   if (data?.code === 'FLOW_DAILY_CREDIT_LIMIT') return data.message || 'Kredit AI hari ini sudah habis.';
   if (status === 401) return 'Sesi Santri Code berakhir. Login ulang ke Santriverse.';
   if (status === 429) return 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.';
@@ -35,9 +37,12 @@ function isAllowedBaseUrl(raw) {
   }
 }
 
-function createClient({ baseUrl, getToken, fetchImpl = globalThis.fetch, version = '0' }) {
+function createClient({ baseUrl, getToken, fetchImpl = globalThis.fetch, version = '0', deviceHeaders = {} }) {
   if (!isAllowedBaseUrl(baseUrl)) throw new ApiError('Alamat API Santriverse tidak valid (harus https).', { code: 'bad_config' });
   const root = baseUrl.replace(/\/+$/, '');
+  const extraHeaders = Object.fromEntries(
+    Object.entries(deviceHeaders || {}).filter(([, v]) => typeof v === 'string' && v.trim() !== ''),
+  );
 
   async function request(method, path, { body, headers = {}, auth = true, timeoutMs = 20000, signal } = {}) {
     const token = auth ? await getToken() : null;
@@ -53,6 +58,7 @@ function createClient({ baseUrl, getToken, fetchImpl = globalThis.fetch, version
         headers: {
           Accept: 'application/json',
           'X-Santri-Client': `santri-code/${version}`,
+          ...extraHeaders,
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...headers,
@@ -90,6 +96,9 @@ function createClient({ baseUrl, getToken, fetchImpl = globalThis.fetch, version
     send: (id, key, body) => request('POST', `/code/chats/${enc(id)}/send`, { body, headers: { 'Idempotency-Key': key } }),
     run: (id, key, signal) => request('GET', `/code/chats/${enc(id)}/runs/${enc(key)}`, { signal }),
     cancel: (id, key) => request('POST', `/code/chats/${enc(id)}/runs/${enc(key)}/cancel`, { body: {} }),
+    devices: () => request('GET', '/code/devices'),
+    releaseDevice: (deviceId) => request('DELETE', `/code/devices/${enc(deviceId)}`),
+    telemetry: (body) => request('POST', '/code/telemetry', { body }),
   };
 }
 

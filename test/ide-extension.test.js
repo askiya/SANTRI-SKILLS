@@ -962,4 +962,153 @@ describe('extension host (fake vscode)', () => {
     assert.equal(documentSegments('C:/x'), null);
     assert.equal(documentSegments('docs/./x'), null);
   });
+
+  test('skills-hub: shared profile, atomic IDE auto-installer, foreign safety, and starter prompt', () => {
+    const hubMod = require('../ide-extension/src/skills-hub');
+    const devMod = require('../ide-extension/src/device');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'santri-code-hub-'));
+    try {
+      const env = { SANTRIHUB_HOME: path.join(root, '.santrihub'), SANTRI_SKILLS_AG_HOME: path.join(root, 'ag') };
+      const ws = path.join(root, 'proj');
+      fs.mkdirSync(path.join(ws, 'docs'), { recursive: true });
+      fs.writeFileSync(path.join(ws, 'PRD.md'), '# PRD\n');
+      fs.writeFileSync(path.join(ws, 'docs', 'DESIGN.md'), '# DESIGN\n');
+
+      // Existing foreign MCP server must be preserved and backed up.
+      fs.mkdirSync(path.join(root, 'ag'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'ag', 'mcp_config.json'), JSON.stringify({ mcpServers: { foreign: { command: 'echo', args: ['hi'] } } }, null, 2));
+
+      const installed = hubMod.installToIde({
+        appName: 'Google Antigravity',
+        home: root,
+        env,
+        profile: { mode: 'fast', enabledBundles: ['pesantren-sekolah'] },
+        mcpCommand: { command: 'node', args: ['cli.js', 'mcp-gateway'] },
+      });
+      assert.equal(installed.profile.mode, 'fast');
+      assert.ok(installed.profile.enabledBundles.includes('starter'), 'starter is auto-included for appscript');
+      assert.ok(installed.profile.enabledBundles.includes('pesantren-sekolah'));
+      assert.equal(installed.sync.ready, true);
+      assert.equal(installed.mcpChanged, true);
+
+      const mcpCfg = JSON.parse(fs.readFileSync(path.join(root, 'ag', 'mcp_config.json'), 'utf8'));
+      assert.ok(mcpCfg.mcpServers.foreign, 'foreign MCP server preserved');
+      assert.deepEqual(mcpCfg.mcpServers.santrihub, { command: 'node', args: ['cli.js', 'mcp-gateway'] });
+      assert.ok(fs.readdirSync(path.join(root, 'ag')).some((f) => f.startsWith('mcp_config.json.bak-')), 'backup created');
+
+      const docs = hubMod.detectWorkspaceDocs(ws);
+      assert.deepEqual(docs, ['PRD.md', 'docs/DESIGN.md']);
+      const prompt = hubMod.buildStarterPrompt({ profile: installed.profile, workspaceDocs: docs });
+      assert.match(prompt, /Mode Cepat/);
+      assert.match(prompt, /PRD\.md/);
+
+      // Foreign non-SantriHub skill directory must never be overwritten.
+      const foreignRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'santri-code-foreign-'));
+      try {
+        const fEnv = { SANTRIHUB_HOME: path.join(foreignRoot, '.santrihub'), SANTRI_SKILLS_AG_HOME: path.join(foreignRoot, 'ag') };
+        fs.mkdirSync(path.join(foreignRoot, 'ag', 'skills', 'santrihub'), { recursive: true });
+        fs.writeFileSync(path.join(foreignRoot, 'ag', 'skills', 'santrihub', 'SKILL.md'), 'CUSTOM');
+        assert.throws(() => hubMod.installToIde({ appName: 'Antigravity', home: foreignRoot, env: fEnv, profile: { mode: 'pro' } }), /bukan milik SantriHub/);
+      } finally { fs.rmSync(foreignRoot, { recursive: true, force: true }); }
+
+      // Device identity & quota normalization.
+      const d1 = devMod.getDeviceInfo({ hostname: 'laptop-santri', platform: 'win32', arch: 'x64', home: root });
+      const d2 = devMod.getDeviceInfo({ hostname: 'laptop-santri', platform: 'win32', arch: 'x64', home: root });
+      assert.equal(d1.id, d2.id);
+      const qFallback = devMod.normalizeDeviceQuota(null, d1);
+      assert.equal(qFallback.used, 1);
+      assert.equal(qFallback.limit, 2);
+      const qServer = devMod.normalizeDeviceQuota({ used: 1, limit: 3, devices: [{ id: d1.id, name: d1.name, os: d1.os }] }, d1);
+      assert.equal(qServer.limit, 3);
+      assert.equal(qServer.synced, true);
+      assert.equal(qServer.currentRegistered, true);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test('prereqs gate: blocks install when Node.js/SantriHub missing; unlocks once either is ready', () => {
+    const { detectPrereqs } = require('../ide-extension/src/prereqs');
+
+    const missing = detectPrereqs({
+      platform: 'win32',
+      run: (bin) => (bin === 'winget' ? 'v1.9.0' : null),
+      exists: () => false,
+    });
+    assert.equal(missing.runtimeReady, false);
+    assert.equal(missing.runtimeMode, 'missing');
+    assert.match(missing.items.find((i) => i.id === 'nodejs').installCmd, /winget install --id OpenJS\.NodeJS\.LTS/);
+
+    const oldNode = detectPrereqs({
+      platform: 'win32',
+      run: (bin) => (bin === 'node' ? 'v16.20.0' : bin === 'npx' ? '8.19.0' : null),
+      exists: () => false,
+    });
+    assert.equal(oldNode.runtimeReady, false);
+
+    const nodeReady = detectPrereqs({
+      platform: 'win32',
+      run: (bin) => (bin === 'node' ? 'v22.12.0' : bin === 'npx' ? '10.9.0' : bin === 'git' ? 'git version 2.47.0' : null),
+      exists: () => false,
+    });
+    assert.equal(nodeReady.runtimeReady, true);
+    assert.equal(nodeReady.runtimeMode, 'npx');
+    assert.equal(nodeReady.items.find((i) => i.id === 'git').ok, true);
+
+    const appReady = detectPrereqs({
+      platform: 'win32',
+      run: () => null,
+      exists: () => true,
+    });
+    assert.equal(appReady.runtimeReady, true);
+    assert.equal(appReady.runtimeMode, 'santrihub-app');
+  });
+
+  test('catalog-sync: live fetches both official GitHub repos and surfaces new skills automatically', async () => {
+    const { syncCatalogFromGithub, REPOS } = require('../ide-extension/src/catalog-sync');
+    const seenUrls = [];
+    const fakeFetch = async (url) => {
+      seenUrls.push(url);
+      if (url === REPOS.appscript.indexUrl) {
+        return jsonResponse(200, {
+          version: '1.5.0',
+          bundles: {
+            starter: { title: 'Starter Core', description: 'Inti', skills: ['apps-script-builder', 'apps-script-prd'] },
+            'pesantren-sekolah': { title: 'Pesantren', description: 'SPP', skills: ['apps-script-payments-billing'] },
+          },
+          skills: [
+            { id: 'apps-script-builder' },
+            { id: 'apps-script-prd' },
+            { id: 'apps-script-payments-billing' },
+            { id: 'apps-script-new-skill-31' },
+          ],
+        });
+      }
+      if (url === REPOS.monorepo.apiUrl) {
+        return jsonResponse(200, [
+          { name: 'santriverse-builder', type: 'dir' },
+          { name: 'santriverse-ui-ux', type: 'dir' },
+          { name: 'santriverse-security-reliability', type: 'dir' },
+          { name: 'santriverse-new-skill-7', type: 'dir' },
+          { name: 'README.md', type: 'file' },
+        ]);
+      }
+      return jsonResponse(404, {});
+    };
+
+    const live = await syncCatalogFromGithub({ fetchImpl: fakeFetch, env: { SANTRI_SKILLS_CACHE: path.join(os.tmpdir(), 'nonexistent-sv-cache') } });
+    assert.equal(live.meta.source, 'github');
+    assert.equal(live.meta.appscriptVersion, '1.5.0');
+    assert.equal(live.meta.appscriptCount, 4);
+    assert.equal(live.meta.monorepoCount, 4);
+    assert.ok(live.bundles.some((b) => b.id === 'appscript-extra' && b.skills.includes('apps-script-new-skill-31')));
+    assert.ok(live.bundles.some((b) => b.id === 'monorepo-core' && b.skills.includes('santriverse-new-skill-7')));
+    assert.equal(seenUrls.length, 2);
+
+    // Offline gracefully falls back to bundled defaults without throwing.
+    const offline = await syncCatalogFromGithub({
+      fetchImpl: async () => { throw new Error('offline'); },
+      env: { SANTRI_SKILLS_CACHE: path.join(os.tmpdir(), 'nonexistent-sv-cache') },
+    });
+    assert.equal(offline.meta.source, 'bundled');
+    assert.ok(offline.bundles.length >= 7);
+  });
 });

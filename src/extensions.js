@@ -8,7 +8,7 @@ const EXTENSIONS = [
     id: 'santri-skills',
     name: 'Santri Skills',
     kind: 'Chrome extension',
-    version: '0.10.0',
+    version: '0.10.1',
     tagline: 'Pasang Skill premium Santriverse ke Gemini, ChatGPT, dan Claude, lalu bangun aplikasimu langkah demi langkah dari side panel Chrome.',
     stores: [
       {
@@ -28,8 +28,8 @@ const EXTENSIONS = [
     id: 'santri-code',
     name: 'Santri Code',
     kind: 'Editor extension',
-    version: '0.1.7',
-    tagline: 'AI Flow Studio Santriverse di editor: PRD, ARCHITECTURE.md, SDLC, dan DESIGN.md diketik langsung ke project.',
+    version: '0.2.0',
+    tagline: 'AI Flow Studio + Skills & Mode Studio Santriverse di editor: PRD/ARCHITECTURE/DESIGN.md, saklar Mode Cepat (Non-IT) & Mode Pro (7 Fase), checklist paket skill, dan sinkronisasi 1-klik ke IDE.',
     identifier: 'santriverse.santri-code',
     stores: [
       {
@@ -45,8 +45,8 @@ const EXTENSIONS = [
     ],
     steps: [
       'Di Antigravity atau VS Code buka Extensions (Ctrl+Shift+X), cari "Santri Code", lalu Install.',
-      'Buka panel di sidebar kanan: Ctrl+Shift+Alt+S atau klik "Santri" di status bar.',
-      'Login dengan Santriverse, pilih model, lalu mulai PRD, Architecture, SDLC, atau DESIGN.md.',
+      'Buka panel di sidebar kanan: Ctrl+Shift+Alt+S atau klik "Santri" di status bar, lalu Login dengan Santriverse.',
+      'Pilih Mode Cepat (Non-IT) atau Mode Pro (7 Fase) dan centang paket skill di tab Skills & Mode, lalu klik Pasang Skill & MCP ke IDE.',
     ],
   },
 ];

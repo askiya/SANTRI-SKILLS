@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- **Skills & Mode Studio** langsung di sidebar Santri Code (3 Tab: **Studio PRD** · **Skills & Mode** · **Perangkat**).
+- **Saklar Visual Mode Cepat vs Mode Pro:**
+  - **Mode Cepat (Awam / Non-IT):** AI bertanya 3–4 pilihan singkat lalu langsung bangun, cek keamanan dasar, dan bantu online via `clasp` sampai link web app jadi.
+  - **Mode Pro (7 Fase Produksi):** Alur bergerbang dari PRD, riset UI/UX, arsitektur, build bertahap, audit security, tes, sampai deploy.
+- **Checklist Paket Skills Bercentang:** aktifkan/nonaktifkan paket Apps Script (Starter Inti, Pesantren & Sekolah, Kasir & UMKM, Hybrid Stack $0, UI Craft, Audit Ops) maupun Monorepo Next.js, lengkap dengan detail skill satuan.
+- **Auto-Installer 1-Klik ke IDE:** otomatis memasang stub router skill `santrihub`, mendaftarkan MCP `santrihub` tanpa menimpa config lain, dan menyinkronkan preferensi lewat `~/.santrihub/profile-active.json` (sinkron dengan Aplikasi SantriHub Desktop).
+- **Panel Perangkat & Lisensi:** lihat status jatah komputer, integrasi MCP/IDE, muat ulang jendela, serta perintah **Keluar dan Lepas Komputer Ini**.
+
 ## 0.1.7
 
 - Hapus percakapan: buka Riwayat, klik ikon tempat sampah di baris percakapan, lalu konfirmasi. Percakapan juga hilang dari AI Flow Studio di website; file yang sudah tersimpan di project tetap ada.
