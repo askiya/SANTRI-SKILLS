@@ -2,7 +2,7 @@
   "name": "santri-code",
   "displayName": "Santri Code",
   "description": "AI Flow Studio + Skills & Mode Studio Santriverse di editor: susun PRD/ARCHITECTURE/DESIGN.md, pilih Mode Cepat (Non-IT) atau Mode Pro (7 Fase), centang paket skill, dan sinkronkan otomatis ke IDE (khusus Member Premium).",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "santriverse",
   "license": "MIT",
   "icon": "media/icon.png",

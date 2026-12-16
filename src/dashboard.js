@@ -862,7 +862,11 @@ function createDashboardServer({ cwd = process.cwd(), home, env = process.env, a
           clearVerification();
           const mcp = setMcp(h, GATEWAY_NAME, gatewayEntry(), input.enable, { stateFile: harnessStateFile });
           const skill = h.skillsDir ? setSkill(h, input.enable ? HUB_SKILL : { id: HUB_SKILL.id }, input.enable) : null;
-          return send(200, { connected: input.enable, harness: h.id, mcp, skill, hint: h.restartHint || `Reload ${h.name} agar perubahan terbaca.` });
+          let plugin = null;
+          if (h.id === 'antigravity' && h.skillsDir) {
+            try { plugin = workflowMode.syncAntigravityPlugin({ agBase: path.dirname(h.skillsDir), enable: input.enable, version: APP_VERSION }); } catch { /* non-fatal */ }
+          }
+          return send(200, { connected: input.enable, harness: h.id, mcp, skill, plugin, hint: h.restartHint || `Reload ${h.name} agar perubahan terbaca.` });
         } finally {
           busy = false;
         }

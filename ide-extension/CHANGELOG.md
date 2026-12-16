@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- **Plugin Berlogo Resmi Santriverse di Antigravity IDE:** pemasangan 1-klik otomatis membuat plugin `~/.gemini/config/plugins/santriverse/` lengkap dengan logo Santriverse (`assets/logo.png`) dan 3 slash command utama berlogo: `/santrihub`, `/santri-gas-cepat` (Mode Cepat auto-deploy `clasp`), dan `/santri-pro` (Mode Pro 7 Fase).
+- **Mode Cepat Turnkey (`/santri-gas-cepat`):** otomatis membangun 5 file lengkap (`appsscript.json`, `Code.gs`, `Index.html`, `Stylesheet.html`, `JavaScript.html`), cek syntax & keamanan senyap, buat Google Sheets + deploy `clasp` sampai langsung menerima Live Web App URL, serta revisi tanpa mengubah link.
+- **Gate Kebutuhan Instalasi & Live Sync 2 Repo GitHub:** deteksi Node.js 18+/npx/SantriHub Desktop + sinkronisasi live dari `GOOGLE-APPSCRIPT-SKILLS` & `MONOREPO-SKILLS`.
+
 ## 0.2.0
 
 - **Skills & Mode Studio** langsung di sidebar Santri Code (3 Tab: **Studio PRD** · **Skills & Mode** · **Perangkat**).

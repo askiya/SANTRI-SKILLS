@@ -989,7 +989,14 @@ describe('extension host (fake vscode)', () => {
       assert.ok(installed.profile.enabledBundles.includes('starter'), 'starter is auto-included for appscript');
       assert.ok(installed.profile.enabledBundles.includes('pesantren-sekolah'));
       assert.equal(installed.sync.ready, true);
+      assert.equal(installed.sync.pluginInstalled, true);
+      assert.equal(installed.sync.pluginLogoInstalled, true);
       assert.equal(installed.mcpChanged, true);
+      const pManifest = JSON.parse(fs.readFileSync(path.join(root, 'ag', 'plugins', 'santriverse', 'plugin.json'), 'utf8'));
+      assert.equal(pManifest.logo, 'assets/logo.png');
+      assert.equal(fs.existsSync(path.join(root, 'ag', 'plugins', 'santriverse', 'assets', 'logo.png')), true);
+      assert.equal(fs.existsSync(path.join(root, 'ag', 'plugins', 'santriverse', 'skills', 'santri-gas-cepat', 'SKILL.md')), true);
+      assert.equal(fs.existsSync(path.join(root, 'ag', 'plugins', 'santriverse', 'skills', 'santri-pro', 'SKILL.md')), true);
 
       const mcpCfg = JSON.parse(fs.readFileSync(path.join(root, 'ag', 'mcp_config.json'), 'utf8'));
       assert.ok(mcpCfg.mcpServers.foreign, 'foreign MCP server preserved');
@@ -1002,13 +1009,13 @@ describe('extension host (fake vscode)', () => {
       assert.match(prompt, /Mode Cepat/);
       assert.match(prompt, /PRD\.md/);
 
-      // Foreign non-SantriHub skill directory must never be overwritten.
+      // Foreign non-Santriverse plugin directory must never be overwritten.
       const foreignRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'santri-code-foreign-'));
       try {
         const fEnv = { SANTRIHUB_HOME: path.join(foreignRoot, '.santrihub'), SANTRI_SKILLS_AG_HOME: path.join(foreignRoot, 'ag') };
-        fs.mkdirSync(path.join(foreignRoot, 'ag', 'skills', 'santrihub'), { recursive: true });
-        fs.writeFileSync(path.join(foreignRoot, 'ag', 'skills', 'santrihub', 'SKILL.md'), 'CUSTOM');
-        assert.throws(() => hubMod.installToIde({ appName: 'Antigravity', home: foreignRoot, env: fEnv, profile: { mode: 'pro' } }), /bukan milik SantriHub/);
+        fs.mkdirSync(path.join(foreignRoot, 'ag', 'plugins', 'santriverse'), { recursive: true });
+        fs.writeFileSync(path.join(foreignRoot, 'ag', 'plugins', 'santriverse', 'plugin.json'), '{"name":"custom"}');
+        assert.throws(() => hubMod.installToIde({ appName: 'Antigravity', home: foreignRoot, env: fEnv, profile: { mode: 'pro' } }), /bukan milik Santriverse/);
       } finally { fs.rmSync(foreignRoot, { recursive: true, force: true }); }
 
       // Device identity & quota normalization.

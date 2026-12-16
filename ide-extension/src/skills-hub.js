@@ -12,6 +12,8 @@ const MODES = new Set(['fast', 'pro']);
 const DOC_NAMES = ['PRD.md', 'ARCHITECTURE.md', 'DESIGN.md', 'SDLC.md', 'TASKS.md'];
 const MARKER_FILE = '.santri-skills.json';
 const MCP_SERVER_NAME = 'santrihub';
+const PLUGIN_DIR_NAME = 'santriverse';
+const DEFAULT_LOGO_SRC = path.resolve(__dirname, '..', 'media', 'icon.png');
 
 const BUNDLES = [
   {
@@ -249,6 +251,7 @@ function detectIdeTarget({ appName = '', home = os.homedir(), env = process.env,
       id: 'antigravity',
       name: 'Google Antigravity',
       skillsDir: path.join(agBase, 'skills'),
+      pluginsDir: path.join(agBase, 'plugins'),
       mcpFile: path.join(agBase, 'mcp_config.json'),
       mcpKey: 'mcpServers',
       stdioType: false,
@@ -329,6 +332,79 @@ description: Pakai di awal setiap tugas membuat, memperbaiki, mereview, atau men
 `;
 }
 
+/** Slash command /santri-gas-cepat: Turnkey Mode Cepat Apps Script + Sheets + Auto-Deploy clasp. */
+function buildGasCepatSkillMd() {
+  return `---
+name: santri-gas-cepat
+description: Mode Cepat Santriverse (Awam / Non-IT): bikin web app Google Apps Script (Code.gs, Index.html, Stylesheet.html, JavaScript.html, appsscript.json) + Google Sheets secara otomatis lewat clasp — wawancara 3-4 pilihan singkat, buat spreadsheet, tulis kode, cek otomatis, lalu deploy sampai langsung terima Live URL web app.
+---
+
+# Santriverse Mode Cepat (/santri-gas-cepat)
+
+Jalur super praktis & serba otomatis untuk membuat atau merevisi web app **Google Apps Script + Google Sheets** sampai online dan menerima link web app-nya.
+
+## Alur Wajib (Otomatis & Ramah Non-IT)
+
+1. **Muat panduan lengkap Mode Cepat** dari MCP \`santrihub\`:
+   - Panggil \`hub_skill\` dengan \`id="apps-script-builder"\` dan \`path="references/mode-cepat.md"\`.
+   - Jika folder proyek sudah berisi \`.clasp.json\`, perlakukan sebagai **revisi aplikasi yang ada** (jangan buat proyek baru; nanti deploy pakai \`clasp deploy -i <DEPLOYMENT_ID>\` agar link web app tidak berubah!).
+2. **Wawancara 1 pesan (maks 4 pertanyaan pilihan A/B/C):** jenis app, akses/login, 3–5 fitur utama, dan tema tampilan Indonesia (lewati yang sudah dijawab atau sudah ada di \`PRD.md\`/\`DESIGN.md\`).
+3. **Bangun lengkap 5 file rapi di \`src/\`:**
+   - \`src/appsscript.json\` (Asia/Jakarta, V8, blok \`webapp\`)
+   - \`src/Code.gs\` (\`doGet\`, \`include()\`, \`setupDatabase()\` otomatis + contoh data awal, batch Sheets + \`LockService\` + sanitasi formula injection)
+   - \`src/Index.html\` (mobile-first responsif, 4 state data: loading/kosong/error/sukses)
+   - \`src/Stylesheet.html\` (tema preset Indonesia, kontras tinggi, animasi halus)
+   - \`src/JavaScript.html\` (\`callServer()\` berbasis Promise, \`escHtml()\` anti-XSS, toast notifikasi)
+4. **Cek otomatis senyap di balik layar:** validasi syntax JS (\`node --check\`), pastikan seluruh fungsi client-server cocok, nol secret hardcoded.
+5. **Auto-Deploy via Google \`clasp\` (setelah 1 konfirmasi singkat "Ya"):**
+   - Cek \`~/.clasprc.json\` → jika belum login, jalankan \`npx -y @google/clasp login\` & pandu aktifkan Apps Script API.
+   - Buat Spreadsheet & script terhubung: \`npx -y @google/clasp create --type sheets --title "<Nama App>" --rootDir src\`.
+   - Push & deploy: \`npx -y @google/clasp push --force\` → \`npx -y @google/clasp deploy --description "v1.0 Santriverse Mode Cepat"\`.
+   - Simpan \`deploymentId\` ke \`.santriverse-deploy.json\` dan kirim **Live Web App URL** (\`https://script.google.com/macros/s/<ID>/exec\`) + **Link Google Sheets**!
+`;
+}
+
+/** Slash command /santri-pro: Mode Pro 7 Fase Produksi (Apps Script, Hybrid Stack $0, Monorepo Next.js). */
+function buildProSkillMd() {
+  return `---
+name: santri-pro
+description: Mode Pro Santriverse (7 Fase Produksi): bangun aplikasi Google Apps Script, Hybrid Stack $0 (Cloudflare/Supabase/Firebase), atau Monorepo Next.js secara bertahap dengan gerbang persetujuan dari PRD, riset UI/UX, arsitektur, build per tugas, audit security, performa & tes, hingga deploy terkontrol.
+---
+
+# Santriverse Mode Pro (/santri-pro)
+
+Jalur engineering produksi penuh untuk aplikasi skala besar, multi-peran, Hybrid Stack \$0, atau Monorepo Next.js.
+
+## Cara Pakai
+
+1. Panggil \`hub_mulai_proyek\` dari MCP \`santrihub\` dengan \`mode="pro"\`, ringkasan ide, dan \`project_path\`.
+2. Jika di workspace sudah ada \`PRD.md\`, \`DESIGN.md\`, atau \`ARCHITECTURE.md\` hasil **Santri Code — Tab Studio PRD**, baca dan langsung lanjutkan ke fase berikutnya tanpa mengulang wawancara.
+3. Kerjakan berurutan 7 fase bergerbang: **1. PRD → 2. Desain UI/UX (\`hub_referensi\`) → 3. Arsitektur & Daftar Tugas → 4. Build per Tugas → 5. Security Audit → 6. Performa & Tes → 7. Deploy** dengan suara Santriverse di setiap rekomendasi dan gerbang.
+`;
+}
+
+/** Official Antigravity plugin.json manifest so /santrihub, /santri-gas-cepat, and /santri-pro show the Santriverse logo. */
+function buildPluginManifest(version = '0.2.1', logoFile = 'assets/logo.png') {
+  return {
+    name: PLUGIN_DIR_NAME,
+    displayName: 'Santriverse',
+    description: 'Ekosistem Santriverse (SantriHub, Santri Skills & Santri Code): bikin web app Google Apps Script Mode Cepat (auto-deploy clasp sampai link live) atau Mode Pro 7 Fase & Monorepo Next.js.',
+    version: String(version || '0.2.1'),
+    logo: logoFile,
+    author: {
+      name: 'Santriverse',
+      url: 'https://santriverse.my.id',
+    },
+    homepage: 'https://santriverse.my.id',
+    repository: 'https://github.com/askiya/SANTRI-SKILLS',
+    suggestedPrompts: [
+      'Buatkan web app absensi santri Google Sheets dengan Mode Cepat sampai dapat link online',
+      'Buatkan web app kasir UMKM + cetak struk thermal dengan Mode Cepat',
+      'Mulai proyek aplikasi baru dengan Mode Pro 7 Fase Santriverse',
+    ],
+  };
+}
+
 function isOwnedMarker(dir) {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(dir, MARKER_FILE), 'utf8'));
@@ -350,13 +426,21 @@ function readJsonSafe(file) {
   }
 }
 
-/** Read-only status of the IDE integration (stub skill + santrihub MCP config). */
+/** Read-only status of the IDE integration (branded plugin / stub skills + santrihub MCP config). */
 function inspectIdeSync(opts = {}) {
   const target = detectIdeTarget(opts);
+  const pluginDir = target.pluginsDir ? path.join(target.pluginsDir, PLUGIN_DIR_NAME) : null;
+  const pluginManifest = pluginDir ? path.join(pluginDir, 'plugin.json') : null;
+  const pluginSkillFile = pluginDir ? path.join(pluginDir, 'skills', MCP_SERVER_NAME, 'SKILL.md') : null;
+  const pluginLogoFile = pluginDir ? path.join(pluginDir, 'assets', 'logo.png') : null;
+  const pluginInstalled = Boolean(pluginManifest && fs.existsSync(pluginManifest) && pluginSkillFile && fs.existsSync(pluginSkillFile));
+  const pluginLogoInstalled = Boolean(pluginInstalled && pluginLogoFile && fs.existsSync(pluginLogoFile));
+
   const skillDir = path.join(target.skillsDir, MCP_SERVER_NAME);
   const skillFile = path.join(skillDir, 'SKILL.md');
-  const skillInstalled = fs.existsSync(skillFile);
-  const skillManaged = skillInstalled && isOwnedMarker(skillDir);
+  const standaloneInstalled = fs.existsSync(skillFile);
+  const skillInstalled = pluginInstalled || standaloneInstalled;
+  const skillManaged = (pluginInstalled && isOwnedMarker(pluginDir)) || (standaloneInstalled && isOwnedMarker(skillDir));
 
   const cfg = readJsonSafe(target.mcpFile);
   const servers = cfg.data && typeof cfg.data[target.mcpKey] === 'object' ? cfg.data[target.mcpKey] : {};
@@ -366,37 +450,85 @@ function inspectIdeSync(opts = {}) {
     targetId: target.id,
     targetName: target.name,
     skillsDir: target.skillsDir,
+    pluginsDir: target.pluginsDir || null,
     mcpFile: target.mcpFile,
     skillInstalled,
     skillManaged,
+    pluginInstalled,
+    pluginLogoInstalled,
     mcpInstalled,
     ready: skillInstalled && mcpInstalled,
   };
 }
 
+function writeManagedSkillDir(baseDir, id, content, markerPayload) {
+  const dir = path.join(baseDir, id);
+  if (fs.existsSync(dir) && !isOwnedMarker(dir)) {
+    throw new Error(`Folder skill '${id}' di ${baseDir} sudah ada dan bukan milik SantriHub; tidak ditimpa.`);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), content, 'utf8');
+  fs.writeFileSync(path.join(dir, MARKER_FILE), JSON.stringify(markerPayload, null, 2) + '\n', 'utf8');
+}
+
 /**
- * Installs/updates the SantriHub stub router skill, registers MCP `santrihub`, and writes
- * `~/.santrihub/profile-active.json` atomically without clobbering foreign skills or MCP entries.
+ * Installs/updates the branded Santriverse plugin (with official logo on Antigravity) or
+ * managed skills (/santrihub, /santri-gas-cepat, /santri-pro), registers MCP `santrihub`,
+ * and writes `~/.santrihub/profile-active.json` atomically without clobbering foreign data.
  */
-function installToIde({ profile, version = '0.2.0', mcpCommand = null, ...opts } = {}) {
+function installToIde({ profile, version = '0.2.1', mcpCommand = null, logoPath = DEFAULT_LOGO_SRC, ...opts } = {}) {
   const saved = writeActiveProfile(profile || {}, opts);
   const target = detectIdeTarget(opts);
-
-  // 1. Install or update stub skill folder safely.
-  const skillDir = path.join(target.skillsDir, MCP_SERVER_NAME);
-  const exists = fs.existsSync(skillDir);
-  if (exists && !isOwnedMarker(skillDir)) {
-    throw new Error(`Folder skill '${MCP_SERVER_NAME}' di ${target.skillsDir} sudah ada dan bukan milik SantriHub; tidak ditimpa.`);
-  }
-  fs.mkdirSync(skillDir, { recursive: true });
-  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), buildStubSkillMd(saved), 'utf8');
-  fs.writeFileSync(path.join(skillDir, MARKER_FILE), JSON.stringify({
+  const markerPayload = {
     managedBy: 'santri-code',
     source: 'santrihub',
     version,
     mode: saved.mode,
     updatedAt: saved.updatedAt,
-  }, null, 2) + '\n', 'utf8');
+  };
+  const skillsBundle = [
+    ['santrihub', buildStubSkillMd(saved)],
+    ['santri-gas-cepat', buildGasCepatSkillMd()],
+    ['santri-pro', buildProSkillMd()],
+  ];
+
+  let freshInstall = false;
+  if (target.pluginsDir) {
+    // Google Antigravity: install as a branded plugin so /santrihub, /santri-gas-cepat, and /santri-pro show the Santriverse logo!
+    const pluginDir = path.join(target.pluginsDir, PLUGIN_DIR_NAME);
+    const exists = fs.existsSync(pluginDir);
+    if (exists && !isOwnedMarker(pluginDir)) {
+      throw new Error(`Folder plugin '${PLUGIN_DIR_NAME}' di ${target.pluginsDir} sudah ada dan bukan milik Santriverse; tidak ditimpa.`);
+    }
+    freshInstall = !exists;
+    fs.mkdirSync(path.join(pluginDir, 'assets'), { recursive: true });
+    let hasLogo = false;
+    if (logoPath && fs.existsSync(logoPath)) {
+      fs.copyFileSync(logoPath, path.join(pluginDir, 'assets', 'logo.png'));
+      hasLogo = true;
+    }
+    const manifest = buildPluginManifest(version, hasLogo ? 'assets/logo.png' : undefined);
+    if (!hasLogo) delete manifest.logo;
+    fs.writeFileSync(path.join(pluginDir, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+    fs.writeFileSync(path.join(pluginDir, MARKER_FILE), JSON.stringify(markerPayload, null, 2) + '\n', 'utf8');
+    const pluginSkillsRoot = path.join(pluginDir, 'skills');
+    for (const [id, content] of skillsBundle) {
+      const sDir = path.join(pluginSkillsRoot, id);
+      fs.mkdirSync(sDir, { recursive: true });
+      fs.writeFileSync(path.join(sDir, 'SKILL.md'), content, 'utf8');
+    }
+    // Remove old managed standalone skills/santrihub duplicate so the branded plugin version shows cleanly.
+    const legacyDir = path.join(target.skillsDir, MCP_SERVER_NAME);
+    if (fs.existsSync(legacyDir) && isOwnedMarker(legacyDir)) {
+      fs.rmSync(legacyDir, { recursive: true, force: true });
+    }
+  } else {
+    const firstDir = path.join(target.skillsDir, MCP_SERVER_NAME);
+    freshInstall = !fs.existsSync(firstDir);
+    for (const [id, content] of skillsBundle) {
+      writeManagedSkillDir(target.skillsDir, id, content, markerPayload);
+    }
+  }
 
   // 2. Register santrihub MCP entry atomically with backup (never overwriting foreign entries).
   const cfg = readJsonSafe(target.mcpFile);
@@ -431,7 +563,7 @@ function installToIde({ profile, version = '0.2.0', mcpCommand = null, ...opts }
     profile: saved,
     sync: inspectIdeSync(opts),
     mcpChanged,
-    needsReload: mcpChanged || !exists,
+    needsReload: mcpChanged || freshInstall,
   };
 }
 
@@ -463,6 +595,9 @@ module.exports = {
   detectIdeTarget,
   resolveMcpCommand,
   buildStubSkillMd,
+  buildGasCepatSkillMd,
+  buildProSkillMd,
+  buildPluginManifest,
   inspectIdeSync,
   installToIde,
   buildStarterPrompt,

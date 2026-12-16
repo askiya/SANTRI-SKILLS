@@ -28,7 +28,7 @@ const EXTENSIONS = [
     id: 'santri-code',
     name: 'Santri Code',
     kind: 'Editor extension',
-    version: '0.2.0',
+    version: '0.2.1',
     tagline: 'AI Flow Studio + Skills & Mode Studio Santriverse di editor: PRD/ARCHITECTURE/DESIGN.md, saklar Mode Cepat (Non-IT) & Mode Pro (7 Fase), checklist paket skill, dan sinkronisasi 1-klik ke IDE.',
     identifier: 'santriverse.santri-code',
     stores: [

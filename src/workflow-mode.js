@@ -232,6 +232,94 @@ function detectWorkspaceDocs(dir) {
   return found;
 }
 
+/**
+ * Installs (or removes) the official branded Santriverse plugin in Antigravity (`~/.gemini/config/plugins/santriverse/`)
+ * so /santrihub, /santri-gas-cepat, and /santri-pro appear with the Santriverse logo in slash command menus.
+ */
+function syncAntigravityPlugin({ agBase, enable = true, version = '0.3.13', logoSrc = path.resolve(__dirname, '..', 'ide-extension', 'media', 'icon.png') } = {}) {
+  const pluginDir = path.join(agBase, 'plugins', 'santriverse');
+  const markerFile = path.join(pluginDir, '.santri-skills.json');
+  const isOwned = () => {
+    try {
+      const m = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
+      return Boolean(m && (m.managedBy === 'santriverse-skills' || m.managedBy === 'santri-code'));
+    } catch { return false; }
+  };
+
+  if (!enable) {
+    if (fs.existsSync(pluginDir) && isOwned()) {
+      fs.rmSync(pluginDir, { recursive: true, force: true });
+      return { removed: true, dir: pluginDir };
+    }
+    return { removed: false, dir: pluginDir };
+  }
+
+  if (fs.existsSync(pluginDir) && !isOwned()) {
+    return { skipped: true, reason: 'foreign plugin exists', dir: pluginDir };
+  }
+
+  const stubHub = fs.readFileSync(path.join(__dirname, 'santrihub-skill', 'SKILL.md'), 'utf8');
+  const gasCepatMd = `---
+name: santri-gas-cepat
+description: Mode Cepat Santriverse (Awam / Non-IT): bikin web app Google Apps Script (Code.gs, Index.html, Stylesheet.html, JavaScript.html, appsscript.json) + Google Sheets secara otomatis lewat clasp — wawancara 3-4 pilihan singkat, buat spreadsheet, tulis kode, cek otomatis, lalu deploy sampai langsung terima Live URL web app.
+---
+
+# Santriverse Mode Cepat (/santri-gas-cepat)
+
+Jalur super praktis & serba otomatis untuk membuat atau merevisi web app **Google Apps Script + Google Sheets** sampai online dan menerima link web app-nya.
+
+1. Muat panduan lengkap lewat MCP \`santrihub\`: \`hub_skill id="apps-script-builder" path="references/mode-cepat.md"\`.
+2. Tanya maksimal 4 pilihan singkat (A/B/C), lalu tulis 5 file rapi di \`src/\` (\`appsscript.json\`, \`Code.gs\`, \`Index.html\`, \`Stylesheet.html\`, \`JavaScript.html\`).
+3. Jalankan cek syntax & keamanan otomatis di balik layar, lalu bantu \`clasp login\` → \`clasp create --type sheets --rootDir src\` → \`clasp push\` → \`clasp deploy\` sampai kirim Live Web App URL + Link Google Sheets!
+`;
+  const proMd = `---
+name: santri-pro
+description: Mode Pro Santriverse (7 Fase Produksi): bangun aplikasi Google Apps Script, Hybrid Stack $0 (Cloudflare/Supabase/Firebase), atau Monorepo Next.js secara bertahap dengan gerbang persetujuan dari PRD, riset UI/UX, arsitektur, build per tugas, audit security, performa & tes, hingga deploy terkontrol.
+---
+
+# Santriverse Mode Pro (/santri-pro)
+
+Panggil \`hub_mulai_proyek\` dari MCP \`santrihub\` dengan \`mode="pro"\`, lalu kerjakan 7 fase bergerbang Santriverse secara berurutan (PRD → UI/UX → Arsitektur → Build → Security → Tes → Deploy).
+`;
+
+  fs.mkdirSync(path.join(pluginDir, 'assets'), { recursive: true });
+  let logoRel;
+  const fallbackLogo = path.resolve(__dirname, '..', 'assets', 'santriverse-logo.webp');
+  if (logoSrc && fs.existsSync(logoSrc)) {
+    fs.copyFileSync(logoSrc, path.join(pluginDir, 'assets', 'logo.png'));
+    logoRel = 'assets/logo.png';
+  } else if (fs.existsSync(fallbackLogo)) {
+    fs.copyFileSync(fallbackLogo, path.join(pluginDir, 'assets', 'logo.webp'));
+    logoRel = 'assets/logo.webp';
+  }
+
+  const manifest = {
+    name: 'santriverse',
+    displayName: 'Santriverse',
+    description: 'Ekosistem Santriverse (SantriHub, Santri Skills & Santri Code): bikin web app Google Apps Script Mode Cepat (auto-deploy clasp sampai link live) atau Mode Pro 7 Fase & Monorepo Next.js.',
+    version: String(version || '0.3.13'),
+    ...(logoRel ? { logo: logoRel } : {}),
+    author: { name: 'Santriverse', url: 'https://santriverse.my.id' },
+    homepage: 'https://santriverse.my.id',
+    repository: 'https://github.com/askiya/SANTRI-SKILLS',
+    suggestedPrompts: [
+      'Buatkan web app absensi santri Google Sheets dengan Mode Cepat sampai dapat link online',
+      'Buatkan web app kasir UMKM + cetak struk thermal dengan Mode Cepat',
+      'Mulai proyek aplikasi baru dengan Mode Pro 7 Fase Santriverse',
+    ],
+  };
+  fs.writeFileSync(path.join(pluginDir, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(markerFile, JSON.stringify({ managedBy: 'santriverse-skills', source: 'santrihub', version, updatedAt: new Date().toISOString() }, null, 2) + '\n', 'utf8');
+
+  for (const [id, content] of [['santrihub', stubHub], ['santri-gas-cepat', gasCepatMd], ['santri-pro', proMd]]) {
+    const sDir = path.join(pluginDir, 'skills', id);
+    fs.mkdirSync(sDir, { recursive: true });
+    fs.writeFileSync(path.join(sDir, 'SKILL.md'), content, 'utf8');
+  }
+
+  return { installed: true, dir: pluginDir, hasLogo: Boolean(logoRel) };
+}
+
 module.exports = {
   BUNDLES,
   DEFAULT_BUNDLES,
@@ -243,4 +331,5 @@ module.exports = {
   writeWorkflowState,
   activeSkillSet,
   detectWorkspaceDocs,
+  syncAntigravityPlugin,
 };
